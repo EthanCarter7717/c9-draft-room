@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>C9 Draft Room · Fearless Draft Scouting</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><span class="logo">C9</span> Draft Room <small>Fearless-aware LoL scouting for coaches</small></div>
+  <div class="controls">
+    <label>Our team <select id="ourTeam"></select></label>
+    <label>Opponent <input id="oppSearch" list="teamList" placeholder="Search team…" autocomplete="off"><datalist id="teamList"></datalist></label>
+    <label>Since <input id="since" type="date"></label>
+    <label>Last patches <select id="patches"><option value="">All</option><option value="2">2</option><option value="4">4</option><option value="6">6</option></select></label>
+    <button id="loadBtn">Scout</button>
+  </div>
+</header>
+
+<nav class="tabs">
+  <button class="tab active" data-tab="scout">Opponent tendencies</button>
+  <button class="tab" data-tab="fearless">Fearless series</button>
+  <button class="tab" data-tab="board">Draft board</button>
+  <button class="tab" data-tab="h2h">Head-to-head</button>
+  <button class="tab" data-tab="model">Model validation</button>
+  <a class="tab report-link" id="reportLink" href="/report?opponent=Team%20Liquid&team=Cloud9" target="_blank" rel="noopener">Pre-match report ↗</a>
+</nav>
+
+<main>
+  <section id="summary" class="summary"></section>
+
+  <section class="panel active" id="tab-scout">
+    <div class="grid2">
+      <div class="card"><h3>Coaching insights <span class="muted">every claim shows its sample size</span></h3><div id="insights"></div></div>
+      <div class="card"><h3>Role pools</h3><div id="roles" class="roles"></div></div>
+    </div>
+    <div class="grid3">
+      <div class="card"><h3>Most picked</h3><table id="picks"></table></div>
+      <div class="card"><h3>Banned against them</h3><table id="tbans"></table></div>
+      <div class="card"><h3>Their own bans</h3><table id="obans"></table></div>
+    </div>
+    <div class="grid2">
+      <div class="card"><h3>Blue-side picks</h3><table id="first"></table></div>
+      <div class="card"><h3>Recent series</h3><div id="recent"></div></div>
+    </div>
+  </section>
+
+  <section class="panel" id="tab-fearless">
+    <div class="card"><h3>How <span class="oppName"></span> changes across a Fearless series</h3>
+      <div id="fearlessStats" class="kpis"></div>
+      <p class="muted">Fearless Draft (as used in pro play since 2025): a champion picked in an earlier game of the series cannot be picked again by either team. Later games therefore force teams deeper into their champion pools.</p>
+    </div>
+    <div class="grid3" id="byGame"></div>
+    <div class="card"><h3>Most picked in games 2-5</h3><table id="laterPicks"></table></div>
+  </section>
+
+  <section class="panel" id="tab-board">
+    <div class="board-setup card">
+      <label>Game <select id="gameNo"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option></select></label>
+      <label>Our side <select id="ourSide"><option value="blue">Blue</option><option value="red">Red</option></select></label>
+      <label><input type="checkbox" id="fearlessOn" checked> Fearless rules</label>
+      <button id="undoBtn">Undo</button>
+      <button id="resetBtn">Reset draft</button>
+    </div>
+    <div class="card" id="prevGames"></div>
+    <div class="grid-board">
+      <div class="card">
+        <div class="clock" id="clock"></div>
+        <div class="timeline" id="timeline"></div>
+        <div class="picker">
+          <input id="champInput" list="champList" placeholder="Type champion and press Enter" autocomplete="off">
+          <datalist id="champList"></datalist>
+          <button id="addChamp">Add</button>
+        </div>
+        <div id="locked" class="locked"></div>
+      </div>
+      <div class="card">
+        <h3>Roles</h3>
+        <div id="roleState" class="role-state"></div>
+        <h3>Live win probability <span class="muted small">trained model</span></h3>
+        <div class="wp"><div class="wp-bar"><div id="wpFill"></div></div><div id="wpText" class="wp-text"></div></div>
+        <div id="wpParts" class="muted small"></div>
+        <div id="wpModel" class="muted small"></div>
+        <h3 id="recTitle">Recommendations</h3>
+        <table id="recs"></table>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel" id="tab-h2h">
+    <div class="card"><h3><span class="ourName"></span> vs <span class="oppName"></span></h3><div id="h2h"></div></div>
+  </section>
+
+  <section class="panel" id="tab-model">
+    <div class="card"><h3>Win-probability model · chronological out-of-sample validation</h3>
+      <div id="modelSummary" class="muted"></div>
+      <table id="modelTable"></table>
+      <h3 style="margin-top:14px">Ablations on the test period</h3>
+      <table id="modelAblation"></table>
+      <h3 style="margin-top:14px">Calibration on the test period (quintiles of predicted blue win probability)</h3>
+      <table id="modelCal"></table>
+      <h3 style="margin-top:14px">Fitted weights (log-odds, blue-side perspective)</h3>
+      <table id="modelWeights"></table>
+      <p class="muted small">Reproduce: <code>python3 scripts/train_model.py</code> refits the model and rewrites <code>data/win_model.json</code> and <code>data/model_report.json</code>. Features are computed walk-forward, using only games played before each game.</p>
+    </div>
+  </section>
+</main>
+<footer id="footer" class="muted small"></footer>
+<script src="/static/app.js"></script>
+</body>
+</html>

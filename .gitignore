@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+.idea/workspace.xml
+.idea/usage.statistics.xml
+.idea/shelf/
+demo/*.mp4
+scripts/_*.py

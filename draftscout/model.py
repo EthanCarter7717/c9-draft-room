@@ -1,0 +1,177 @@
+"""Runtime win-probability model for C9 Draft Room (standard library only).
+
+Loads the weights fitted by scripts/train_model.py (data/win_model.json) and rebuilds the same
+walk-forward statistics over the bundled dataset, so a prediction for an upcoming draft uses every
+recorded game. Partial drafts are handled by treating picks not yet made as contributing zero to the
+draft features (the model is additive over picks, matchup pairs and allied pairs).
+"""
+from __future__ import annotations
+
+import itertools
+import json
+import math
+from collections import defaultdict
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+MODEL_PATH = ROOT / "data" / "win_model.json"
+
+
+def logit(p: float) -> float:
+    p = min(max(p, 1e-4), 1 - 1e-4)
+    return math.log(p / (1 - p))
+
+
+def sigmoid(x: float) -> float:
+    if x >= 0:
+        return 1 / (1 + math.exp(-x))
+    e = math.exp(x)
+    return e / (1 + e)
+
+
+class WinModel:
+    def __init__(self, games, path: Path | None = None):
+        spec = json.loads(Path(path or MODEL_PATH).read_text(encoding="utf-8"))
+        self.spec = spec
+        self.features: list[str] = spec["features"]
+        self.w = [spec["weights"][f] for f in self.features]
+        self.k = float(spec["hyperparameters"]["elo_k"])
+        self.elo: dict[str, float] = defaultdict(lambda: float(spec.get("elo_start", 1500.0)))
+        self.cp: dict[str, float] = defaultdict(float)
+        self.cw: dict[str, float] = defaultdict(float)
+        self.tp: dict[tuple, float] = defaultdict(float)
+        self.tw: dict[tuple, float] = defaultdict(float)
+        self.mp: dict[tuple, float] = defaultdict(float)
+        self.mw: dict[tuple, float] = defaultdict(float)
+        self.sp: dict[tuple, float] = defaultdict(float)
+        self.sw: dict[tuple, float] = defaultdict(float)
+        ordered = sorted((g for g in games if g.winner in (g.blue, g.red)),
+                         key=lambda g: (g.date, g.match_id or "", g.game_number))
+        for g in ordered:
+            self._update(g.blue, g.red, g.picks[g.blue], g.picks[g.red], g.winner == g.blue)
+
+    # --- statistics (identical definitions to scripts/train_model.py) ---
+    def champ_wr(self, c: str) -> float:
+        return (self.cw[c] + 10.0) / (self.cp[c] + 20.0)
+
+    def elo_expect(self, a: str, b: str) -> float:
+        return 1 / (1 + 10 ** ((self.elo[b] - self.elo[a]) / 400))
+
+    def team_comfort(self, team: str, c: str) -> tuple[float, float]:
+        base = self.champ_wr(c)
+        n = self.tp[(team, c)]
+        return (self.tw[(team, c)] + 3.0 * base) / (n + 3.0) - base, min(n, 10.0) / 10.0
+
+    def matchup_value(self, c: str, e: str) -> float:
+        n = self.mp[(c, e)]
+        if not n:
+            return 0.0
+        return n / (n + 30.0) * (self.mw[(c, e)] / n - 0.5)
+
+    def matchup_record(self, c: str, e: str) -> tuple[int, int]:
+        return int(round(self.mw[(c, e)])), int(round(self.mp[(c, e)]))
+
+    def synergy_value(self, a: str, b: str) -> float:
+        key = (a, b) if a <= b else (b, a)
+        n = self.sp[key]
+        if n < 5:
+            return 0.0
+        return n / (n + 20.0) * (self.sw[key] / n - 0.5)
+
+    def synergy_record(self, a: str, b: str) -> tuple[int, int]:
+        key = (a, b) if a <= b else (b, a)
+        return int(round(self.sw[key])), int(round(self.sp[key]))
+
+    def _update(self, blue, red, pb, pr, blue_won) -> None:
+        y = 1.0 if blue_won else 0.0
+        eb = self.elo_expect(blue, red)
+        self.elo[blue] += self.k * (y - eb)
+        self.elo[red] -= self.k * (y - eb)
+        for picks, team, win in ((pb, blue, y), (pr, red, 1.0 - y)):
+            for c in picks:
+                self.cp[c] += 1
+                self.cw[c] += win
+                self.tp[(team, c)] += 1
+                self.tw[(team, c)] += win
+            for a, b in itertools.combinations(sorted(picks), 2):
+                self.sp[(a, b)] += 1
+                self.sw[(a, b)] += win
+        for c in pb:
+            for e in pr:
+                self.mp[(c, e)] += 1
+                self.mw[(c, e)] += y
+                self.mp[(e, c)] += 1
+                self.mw[(e, c)] += 1.0 - y
+
+    # --- prediction ---
+    def feature_vector(self, blue: str, red: str, pb: list[str], pr: list[str]) -> list[float]:
+        cb = [self.team_comfort(blue, c) for c in pb]
+        cr = [self.team_comfort(red, c) for c in pr]
+        return [
+            1.0,
+            logit(self.elo_expect(blue, red)),
+            sum(self.champ_wr(c) - 0.5 for c in pb) - sum(self.champ_wr(c) - 0.5 for c in pr),
+            sum(x[0] for x in cb) - sum(x[0] for x in cr),
+            sum(x[1] for x in cb) - sum(x[1] for x in cr),
+            sum(self.matchup_value(c, e) for c in pb for e in pr),
+            sum(self.synergy_value(a, b) for a, b in itertools.combinations(sorted(pb), 2))
+            - sum(self.synergy_value(a, b) for a, b in itertools.combinations(sorted(pr), 2)),
+        ]
+
+    def predict_blue(self, blue: str, red: str, pb: list[str], pr: list[str]) -> tuple[float, list[float]]:
+        x = self.feature_vector(blue, red, pb, pr)
+        contrib = [wi * xi for wi, xi in zip(self.w, x)]
+        return sigmoid(sum(contrib)), contrib
+
+    def predict_our(self, our_team: str, opponent: str, our_picks: list[str], opp_picks: list[str],
+                    our_side: str = "blue") -> dict:
+        if our_side == "blue":
+            p_blue, contrib = self.predict_blue(our_team, opponent, our_picks, opp_picks)
+            p_our = p_blue
+            sign = 1
+        else:
+            p_blue, contrib = self.predict_blue(opponent, our_team, opp_picks, our_picks)
+            p_our = 1 - p_blue
+            sign = -1
+        parts = {f: round(sign * c, 4) for f, c in zip(self.features, contrib)}
+        draft_keys = ["champ_strength", "team_comfort", "comfort_games", "matchup", "synergy"]
+        elo_our = self.elo[our_team]
+        elo_opp = self.elo[opponent]
+        tm = self.spec["test_metrics"]
+        sp = self.spec["split"]
+        return {
+            "our_win_probability": round(p_our, 4),
+            "components": {
+                "team_strength_logodds": parts["elo"],
+                "side_logodds": parts["bias"],
+                "draft_logodds": round(sum(parts[k] for k in draft_keys), 4),
+                "by_feature": parts,
+                "our_elo": round(elo_our, 1),
+                "opp_elo": round(elo_opp, 1),
+            },
+            "model": {
+                "type": self.spec["model_type"],
+                "trained": True,
+                "test_from": sp["test"]["from"], "test_to": sp["test"]["to"],
+                "test_games": tm["games"],
+                "test_accuracy": tm["accuracy"], "test_brier": tm["brier"], "test_log_loss": tm["log_loss"],
+            },
+            "note": (f"Trained L2 logistic regression; out-of-sample on {tm['games']} games "
+                     f"({sp['test']['from']} to {sp['test']['to']}): accuracy {tm['accuracy']:.1%}, "
+                     f"Brier {tm['brier']:.3f}, log-loss {tm['log_loss']:.3f}."),
+        }
+
+    def validation_summary(self) -> dict:
+        s = self.spec
+        return {
+            "model_type": s["model_type"],
+            "features": s["features"],
+            "weights": s["weights"],
+            "hyperparameters": s["hyperparameters"],
+            "split": s["split"],
+            "train_metrics": s["train_metrics"],
+            "test_metrics": s["test_metrics"],
+            "baselines_test": s["baselines_test"],
+            "ablations_test": s["ablations_test"],
+            "calibration_test": s["calibration_test"],
+        }

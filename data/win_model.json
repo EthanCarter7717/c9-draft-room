@@ -1,0 +1,123 @@
+{
+  "model_type": "L2-regularised logistic regression (pure Python, Newton-Raphson)",
+  "target": "blue side wins",
+  "features": [
+    "bias",
+    "elo",
+    "champ_strength",
+    "team_comfort",
+    "comfort_games",
+    "matchup",
+    "synergy"
+  ],
+  "split": {
+    "train": {
+      "from": "2025-01-11",
+      "to": "2026-09-30",
+      "games": 25559
+    },
+    "test": {
+      "from": "2026-10-01",
+      "to": "2026-12-19",
+      "games": 1353
+    },
+    "validation_for_tuning": {
+      "from": "2026-07-01",
+      "to": "2026-09-30"
+    }
+  },
+  "hyperparameters": {
+    "elo_k": 64,
+    "l2": 10.0,
+    "selected_by": "lowest validation log-loss"
+  },
+  "weights": {
+    "bias": 0.106047,
+    "elo": 0.64384,
+    "champ_strength": 0.417392,
+    "team_comfort": 0.130189,
+    "comfort_games": 0.049634,
+    "matchup": 0.231823,
+    "synergy": 0.272676
+  },
+  "train_metrics": {
+    "games": 25559,
+    "accuracy": 0.6321,
+    "brier": 0.2243,
+    "log_loss": 0.6396
+  },
+  "test_metrics": {
+    "games": 1353,
+    "accuracy": 0.6038,
+    "brier": 0.2272,
+    "log_loss": 0.6445
+  },
+  "baselines_test": {
+    "constant_train_blue_win_rate": {
+      "blue_win_rate": 0.5288,
+      "games": 1353,
+      "accuracy": 0.5492,
+      "brier": 0.248,
+      "log_loss": 0.6891
+    },
+    "side_plus_elo_only": {
+      "games": 1353,
+      "accuracy": 0.5979,
+      "brier": 0.2301,
+      "log_loss": 0.6508
+    }
+  },
+  "ablations_test": {
+    "no_draft_features": {
+      "games": 1353,
+      "accuracy": 0.5979,
+      "brier": 0.2301,
+      "log_loss": 0.6508
+    },
+    "no_matchup_synergy": {
+      "games": 1353,
+      "accuracy": 0.6061,
+      "brier": 0.2273,
+      "log_loss": 0.6446
+    },
+    "no_team_comfort": {
+      "games": 1353,
+      "accuracy": 0.6098,
+      "brier": 0.2284,
+      "log_loss": 0.6472
+    }
+  },
+  "calibration_test": [
+    {
+      "bin": 1,
+      "games": 270,
+      "mean_predicted": 0.3283,
+      "observed_blue_win_rate": 0.3704
+    },
+    {
+      "bin": 2,
+      "games": 271,
+      "mean_predicted": 0.4732,
+      "observed_blue_win_rate": 0.476
+    },
+    {
+      "bin": 3,
+      "games": 270,
+      "mean_predicted": 0.5484,
+      "observed_blue_win_rate": 0.5185
+    },
+    {
+      "bin": 4,
+      "games": 271,
+      "mean_predicted": 0.6253,
+      "observed_blue_win_rate": 0.6273
+    },
+    {
+      "bin": 5,
+      "games": 271,
+      "mean_predicted": 0.7608,
+      "observed_blue_win_rate": 0.7528
+    }
+  ],
+  "elo_start": 1500.0
+}
