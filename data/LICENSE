@@ -1,0 +1,8 @@
+The following data is excluded from the MIT license applied to the source code.
+
+Data notice: data/games.json.gz is derived from the GPTilt "lol-esports-matches"
+dataset (https://huggingface.co/datasets/gptilt/lol-esports-matches), which is
+built from Leaguepedia and licensed CC BY-SA 3.0. The data files remain under
+CC BY-SA 3.0.
+
+CC BY-SA 3.0: https://creativecommons.org/licenses/by-sa/3.0/

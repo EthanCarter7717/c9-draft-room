@@ -147,4 +147,4 @@ Champion picks are stored in role order, not draft order, so the app does not cl
 
 ## License
 
-Code: MIT (see `LICENSE`). Data files remain CC BY-SA 3.0.
+Code: MIT (see `LICENSE`). Data files remain CC BY-SA 3.0 (see `data/LICENSE`).
