@@ -1,0 +1,2 @@
+Game data derived from GPTilt lol-esports-matches (Leaguepedia), CC BY-SA 3.0.
+https://huggingface.co/datasets/gptilt/lol-esports-matches

@@ -43,6 +43,22 @@ Rebuild the compact dataset from fresh parquet snapshots (only needed for new da
 uvx --with pandas --with pyarrow python scripts/prepare_data.py
 ~~~
 
+## Browser-only demo for static hosting
+
+The `docs/` directory contains a static version that runs the same Python engine in the visitor's browser using Pyodide 0.27.7, loaded from jsDelivr. It can be served by any static host, including GitHub Pages from the `/docs` folder. Unlike the local server, the first load of this version requires an internet connection.
+
+Rebuild it after changing the application or data:
+
+~~~bash
+python3 scripts/build_static.py
+~~~
+
+Serve it locally (open through HTTP, not as a file):
+
+~~~bash
+python3 -m http.server 8080 --directory docs --bind 127.0.0.1
+~~~
+
 ## Architecture
 
 ~~~
