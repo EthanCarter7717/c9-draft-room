@@ -24,6 +24,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .model import WinModel
+from .profiles import composition
 from .roles import RoleModel
 
 ROLES = ["Top", "Jungle", "Mid", "Bot", "Support"]
@@ -495,6 +496,10 @@ class DraftScout:
             our_team, our_picks, opp_picks, unavailable, pool, since=since)
         result["opponent_role_recommendations"] = self.role_aware_picks(
             opponent, opp_picks, our_picks, unavailable, pool, since=since, limit=6)
+        result.update(self.draft_intelligence(
+            our_team, opponent, our_side, timeline, our_picks, opp_picks, unavailable, pool, on_clock,
+            previous_games, fearless, since))
+        self.annotate_model_deltas(result, our_team, opponent, our_side)
         # Backwards-compatible flat list: role-aware ranking for our remaining open roles.
         if result["role_recommendations"]["recommendations"]:
             result["pick_recommendations"] = result["role_recommendations"]["recommendations"][:8]
@@ -737,6 +742,219 @@ class DraftScout:
         return {"open_roles": open_roles, "recommendations": rows[:limit], "by_role": by_role,
                 "roles": ours, "meta_patches": ps["meta_patches"]}
 
+    # ------------------------------------------------------------------ v2 draft intelligence
+    def _our_prob(self, our_team: str, opponent: str, our_side: str,
+                  our_picks: list[str], opp_picks: list[str]) -> float:
+        return self.model.predict_our(our_team, opponent, our_picks, opp_picks, our_side)["our_win_probability"]
+
+    def draft_trajectory(self, our_team: str, opponent: str, our_side: str, timeline: list[dict]) -> dict:
+        """Win probability before the draft and after every action taken so far.
+
+        The trained model only uses picks (plus pre-draft team context), so bans leave the probability
+        unchanged; the chart marks them as such instead of inventing a ban effect.
+        """
+        points = [{"n": 0, "label": "Before draft", "type": "start",
+                   "our_win_probability": self._our_prob(our_team, opponent, our_side, [], [])}]
+        our_picks: list[str] = []
+        opp_picks: list[str] = []
+        for t in timeline:
+            ours = t["team"] == our_team
+            if t["type"] == "pick":
+                (our_picks if ours else opp_picks).append(t["champion"])
+            p = self._our_prob(our_team, opponent, our_side, our_picks, opp_picks)
+            delta = p - points[-1]["our_win_probability"]
+            points.append({"n": t["n"], "side": t["side"], "type": t["type"], "team": t["team"],
+                           "ours": ours, "champion": t["champion"], "our_win_probability": p,
+                           "delta": round(delta, 4)})
+        turning = None
+        swings = [pt for pt in points[1:] if pt["type"] == "pick" and abs(pt["delta"]) >= 0.0005]
+        if swings:
+            best = max(swings, key=lambda pt: abs(pt["delta"]))
+            turning = {"n": best["n"], "champion": best["champion"], "team": best["team"],
+                       "ours": best["ours"], "delta": best["delta"],
+                       "direction": "toward " + (our_team if best["delta"] > 0 else opponent)}
+        return {"points": points, "turning_point": turning, "actions_done": len(timeline),
+                "note": "Bans do not change the model probability because the model is trained on picks."}
+
+    def _candidate_impacts(self, our_team: str, opponent: str, our_side: str, our_picks: list[str],
+                           opp_picks: list[str], candidates: list[str], for_side: str) -> dict[str, float]:
+        """Change in OUR win probability if `for_side` ('ours'/'opponent') added each candidate pick."""
+        base = self._our_prob(our_team, opponent, our_side, our_picks, opp_picks)
+        out = {}
+        for c in candidates:
+            if for_side == "ours":
+                p = self._our_prob(our_team, opponent, our_side, our_picks + [c], opp_picks)
+            else:
+                p = self._our_prob(our_team, opponent, our_side, our_picks, opp_picks + [c])
+            out[c] = round(p - base, 4)
+        return out
+
+    def threat_matrix(self, opponent: str, unavailable: set[str] | None = None,
+                      since: str | None = None) -> dict:
+        """Opponent signature picks by side and multi-role flex picks, from recorded games."""
+        unavailable = unavailable or set()
+        gs = self.team_games(opponent, since=since)
+        side_games = {"blue": 0, "red": 0}
+        picks = {"blue": Counter(), "red": Counter()}
+        wins = {"blue": Counter(), "red": Counter()}
+        bans_against = {"blue": Counter(), "red": Counter()}
+        total = Counter()
+        total_w = Counter()
+        roles: dict[str, Counter] = defaultdict(Counter)
+        for g in gs:
+            side = g.side[opponent]
+            side_games[side] += 1
+            opp = g.opponent_of(opponent)
+            for c in set(g.bans[opp]):
+                bans_against[side][c] += 1
+            for i, c in enumerate(g.picks[opponent]):
+                picks[side][c] += 1
+                total[c] += 1
+                roles[c][ROLES[i]] += 1
+                if g.won(opponent):
+                    wins[side][c] += 1
+                    total_w[c] += 1
+
+        def side_rows(side: str) -> list[dict]:
+            rows = []
+            for c, k in picks[side].most_common(8):
+                rows.append({"champion": c, "picks": k, "side_games": side_games[side],
+                             "pick_rate": _rate(k, side_games[side]),
+                             "wins": wins[side][c], "win_rate": _rate(wins[side][c], k),
+                             "banned_against": bans_against[side][c],
+                             "role": roles[c].most_common(1)[0][0],
+                             "available": c not in unavailable})
+            return rows
+
+        flex = []
+        for c, k in total.items():
+            viable = [r for r in ROLES if roles[c][r] >= 2 and roles[c][r] / k >= 0.15]
+            if len(viable) >= 2 and k >= 3:
+                flex.append({"champion": c, "picks": k, "wins": total_w[c], "win_rate": _rate(total_w[c], k),
+                             "roles": [{"role": r, "games": roles[c][r], "share": _rate(roles[c][r], k)}
+                                       for r in viable],
+                             "available": c not in unavailable})
+        flex.sort(key=lambda r: (-len(r["roles"]), -r["picks"]))
+        return {"opponent": opponent, "games": len(gs), "side_games": side_games,
+                "blue_side": side_rows("blue"), "red_side": side_rows("red"), "flex_picks": flex[:8],
+                "since": since}
+
+    def fearless_series_planner(self, our_team: str, opponent: str, previous_games: list[dict],
+                                since: str | None = None) -> dict:
+        """Champion exhaustion across a Fearless series: which signature picks each side has already used."""
+        used_by = {our_team: set(), opponent: set()}
+        locked: set[str] = set()
+        for pg in previous_games:
+            used_by[our_team] |= set(pg.get("our", []))
+            used_by[opponent] |= set(pg.get("opp", []))
+            locked |= set(pg.get("our", [])) | set(pg.get("opp", []))
+
+        def pool_rows(team: str) -> dict:
+            pools = self._role_pool_counts(team, since)
+            rows = []
+            remaining_total = 0
+            pool_total = 0
+            for r in ROLES:
+                champs = pools["pools"][r]
+                top = [c for c, _ in champs.most_common(5)]
+                remaining = [c for c in champs if c not in locked]
+                remaining_total += len(remaining)
+                pool_total += len(champs)
+                rows.append({"role": r, "pool_size": len(champs), "remaining": len(remaining),
+                             "top_champions": [{"champion": c, "games": champs[c],
+                                                "wins": pools["wins"][r][c],
+                                                "locked": c in locked,
+                                                "used_by": our_team if c in used_by[our_team] else (
+                                                    opponent if c in used_by[opponent] else None)}
+                                               for c in top],
+                             "top_locked": sum(1 for c in top if c in locked)})
+            share = remaining_total / pool_total if pool_total else None
+            level = "none"
+            if previous_games and share is not None:
+                level = "high" if share < 0.6 else ("medium" if share < 0.8 else "low")
+            return {"team": team, "roles": rows, "pool_slots": pool_total, "remaining_slots": remaining_total,
+                    "remaining_share": round(share, 3) if share is not None else None, "pressure": level}
+
+        return {"games_played": len(previous_games), "locked": sorted(locked),
+                "ours": pool_rows(our_team), "opponent": pool_rows(opponent),
+                "note": "Pool slots count distinct champions per role; a flex champion counts in each role it played."}
+
+    def draft_intelligence(self, our_team, opponent, our_side, timeline, our_picks, opp_picks,
+                           unavailable, pool, on_clock, previous_games, fearless, since) -> dict:
+        out: dict = {}
+        out["trajectory"] = self.draft_trajectory(our_team, opponent, our_side, timeline)
+        out["compositions"] = {
+            "ours": {"team": our_team, **composition(our_picks)},
+            "opponent": {"team": opponent, **composition(opp_picks)},
+            "source": "Curated champion tags (damage type, power curve, draft traits); counts, not statistics.",
+        }
+        out["threat_matrix"] = self.threat_matrix(opponent, unavailable, since)
+        out["fearless_planner"] = self.fearless_series_planner(
+            our_team, opponent, previous_games[:4] if fearless else [], since)
+
+        # Model impact of each candidate action for the side on the clock.
+        impacts: dict = {"action": None, "team": None, "candidates": []}
+        if on_clock is not None:
+            cands = sorted(pool - unavailable)
+            side = "ours" if on_clock["ours"] else "opponent"
+            if on_clock["type"] == "pick":
+                deltas = self._candidate_impacts(our_team, opponent, our_side, our_picks, opp_picks, cands, side)
+                rows = [{"champion": c, "delta_our_win_probability": d} for c, d in deltas.items()]
+                rows.sort(key=lambda r: -r["delta_our_win_probability"] if side == "ours"
+                          else r["delta_our_win_probability"])
+                impacts = {"action": "pick", "team": on_clock["team"], "ours": on_clock["ours"],
+                           "candidates": rows[:8],
+                           "meaning": "Change in our win probability if this champion is picked now."}
+            else:
+                # A ban does not change the model probability; show what the denied pick would be worth
+                # to the side that would otherwise pick it (the other team).
+                target = "opponent" if on_clock["ours"] else "ours"
+                deltas = self._candidate_impacts(our_team, opponent, our_side, our_picks, opp_picks, cands, target)
+                rows = [{"champion": c, "denied_value": round(-d if target == "opponent" else d, 4),
+                         "delta_if_target_picks": d} for c, d in deltas.items()]
+                rows.sort(key=lambda r: -r["denied_value"])
+                impacts = {"action": "ban", "team": on_clock["team"], "ours": on_clock["ours"],
+                           "denies": opponent if target == "opponent" else our_team,
+                           "candidates": rows[:8],
+                           "meaning": "How much our win probability would move against the banning side if the "
+                                      "denied team picked this champion instead."}
+        out["model_impacts"] = impacts
+        return out
+
+    def annotate_model_deltas(self, result: dict, our_team: str, opponent: str, our_side: str) -> None:
+        """Attach the model's win-probability change for each recommended champion."""
+        our_picks, opp_picks = result["our_picks"], result["opp_picks"]
+        base = self._our_prob(our_team, opponent, our_side, our_picks, opp_picks)
+
+        def delta(c: str, side: str) -> float:
+            if side == "ours":
+                p = self._our_prob(our_team, opponent, our_side, our_picks + [c], opp_picks)
+            else:
+                p = self._our_prob(our_team, opponent, our_side, our_picks, opp_picks + [c])
+            return round(p - base, 4)
+
+        for key, side in (("role_recommendations", "ours"), ("opponent_role_recommendations", "opponent")):
+            rr = result.get(key) or {}
+            seen = set()
+            rows = list(rr.get("recommendations", []))
+            for lst in (rr.get("by_role") or {}).values():
+                rows.extend(lst)
+            for row in rows:
+                if id(row) in seen:
+                    continue
+                seen.add(id(row))
+                row["model_delta"] = delta(row["champion"], side)
+        for row in result.get("ban_recommendations", []):
+            # value of denying this champion to the opponent: how far our win probability would fall
+            row["denial_value"] = round(-delta(row["champion"], "opponent"), 4)
+        for row in result.get("pick_recommendations", []):
+            if "model_delta" not in row:
+                row["model_delta"] = delta(row["champion"], "ours")
+        result["model_delta_note"] = (
+            "model_delta: change in our win probability if that team picked the champion next, "
+            "holding everything else fixed. denial_value: how much our win probability would drop if the "
+            "opponent picked the champion.")
+
     # ------------------------------------------------------------------ insights
     def insights(self, opponent: str, our_team: str = DEFAULT_TEAM, since: str | None = None) -> list[dict]:
         opponent = self.resolve_team(opponent) or opponent
@@ -935,6 +1153,7 @@ class DraftScout:
                                           "note": pre["note"]},
             "model_validation": self.model.validation_summary(),
             "opponent_targeted_bans": opp["targeted_bans"][:8],
+            "threat_matrix": self.threat_matrix(opponent, set(), since),
             "opponent_own_bans": opp["own_bans"][:8],
             "recent_series": opp["recent_series"][:5],
         }

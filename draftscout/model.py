@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import itertools
 import json
+from collections import deque
+from datetime import date
 import math
 from collections import defaultdict
 from pathlib import Path
@@ -45,9 +47,18 @@ class WinModel:
         self.mw: dict[tuple, float] = defaultdict(float)
         self.sp: dict[tuple, float] = defaultdict(float)
         self.sw: dict[tuple, float] = defaultdict(float)
+        hp = spec["hyperparameters"]
+        self.half_life = float(hp.get("half_life_days", 14.0))
+        self.dcp: dict[str, float] = defaultdict(float)
+        self.dcw: dict[str, float] = defaultdict(float)
+        self.last_day: date | None = None
+        self.form: dict[str, deque] = defaultdict(lambda: deque(maxlen=int(hp.get("form_window", 10))))
+        self.h2h: dict[tuple, list] = defaultdict(lambda: [0.0, 0.0])
+        self.team_games: dict[str, int] = defaultdict(int)
         ordered = sorted((g for g in games if g.winner in (g.blue, g.red)),
                          key=lambda g: (g.date, g.match_id or "", g.game_number))
         for g in ordered:
+            self.advance_day(g.date)
             self._update(g.blue, g.red, g.picks[g.blue], g.picks[g.red], g.winner == g.blue)
 
     # --- statistics (identical definitions to scripts/train_model.py) ---
@@ -82,8 +93,36 @@ class WinModel:
         key = (a, b) if a <= b else (b, a)
         return int(round(self.sw[key])), int(round(self.sp[key]))
 
+    def advance_day(self, day: str) -> None:
+        d = date.fromisoformat(day)
+        if self.last_day is not None and d > self.last_day:
+            f = 0.5 ** ((d - self.last_day).days / self.half_life)
+            for dct in (self.dcp, self.dcw):
+                for key in list(dct):
+                    dct[key] *= f
+        self.last_day = d
+
+    def recent_champ_wr(self, c: str) -> float:
+        return (self.dcw[c] + 5.0) / (self.dcp[c] + 10.0)
+
+    def head_to_head(self, blue: str, red: str) -> tuple[float, int, int]:
+        wins, n = self.h2h[(blue, red)]
+        return ((wins + 1.0) / (n + 2.0) - 0.5 if n else 0.0), int(round(wins)), int(round(n))
+
+    def recent_form(self, team: str) -> tuple[float, int]:
+        f = self.form[team]
+        return (sum(f) / len(f) if f else 0.5), len(f)
+
     def _update(self, blue, red, pb, pr, blue_won) -> None:
         y = 1.0 if blue_won else 0.0
+        self.form[blue].append(y)
+        self.form[red].append(1.0 - y)
+        self.h2h[(blue, red)][0] += y
+        self.h2h[(blue, red)][1] += 1
+        self.h2h[(red, blue)][0] += 1.0 - y
+        self.h2h[(red, blue)][1] += 1
+        self.team_games[blue] += 1
+        self.team_games[red] += 1
         eb = self.elo_expect(blue, red)
         self.elo[blue] += self.k * (y - eb)
         self.elo[red] -= self.k * (y - eb)
@@ -91,6 +130,8 @@ class WinModel:
             for c in picks:
                 self.cp[c] += 1
                 self.cw[c] += win
+                self.dcp[c] += 1
+                self.dcw[c] += win
                 self.tp[(team, c)] += 1
                 self.tw[(team, c)] += win
             for a, b in itertools.combinations(sorted(picks), 2):
@@ -116,10 +157,16 @@ class WinModel:
             sum(self.matchup_value(c, e) for c in pb for e in pr),
             sum(self.synergy_value(a, b) for a, b in itertools.combinations(sorted(pb), 2))
             - sum(self.synergy_value(a, b) for a, b in itertools.combinations(sorted(pr), 2)),
+            self.head_to_head(blue, red)[0],
+            sum(self.recent_champ_wr(c) - 0.5 for c in pb) - sum(self.recent_champ_wr(c) - 0.5 for c in pr),
+            self.recent_form(blue)[0] - self.recent_form(red)[0],
+            math.log1p(self.team_games[blue]) - math.log1p(self.team_games[red]),
         ]
 
     def predict_blue(self, blue: str, red: str, pb: list[str], pr: list[str]) -> tuple[float, list[float]]:
         x = self.feature_vector(blue, red, pb, pr)
+        if len(x) != len(self.w):
+            raise ValueError(f"feature vector length {len(x)} != weights {len(self.w)}")
         contrib = [wi * xi for wi, xi in zip(self.w, x)]
         return sigmoid(sum(contrib)), contrib
 
@@ -134,9 +181,18 @@ class WinModel:
             p_our = 1 - p_blue
             sign = -1
         parts = {f: round(sign * c, 4) for f, c in zip(self.features, contrib)}
-        draft_keys = ["champ_strength", "team_comfort", "comfort_games", "matchup", "synergy"]
+        draft_keys = ["champ_strength", "team_comfort", "comfort_games", "matchup", "synergy",
+                      "recent_champ_strength"]
+        context_keys = ["head_to_head", "recent_form", "experience"]
         elo_our = self.elo[our_team]
         elo_opp = self.elo[opponent]
+        if our_side == "blue":
+            _, hw, hn = self.head_to_head(our_team, opponent)
+        else:
+            _, lw, hn = self.head_to_head(opponent, our_team)
+            hw = hn - lw
+        fb, nb = self.recent_form(our_team)
+        fr, nr = self.recent_form(opponent)
         tm = self.spec["test_metrics"]
         sp = self.spec["split"]
         return {
@@ -144,13 +200,20 @@ class WinModel:
             "components": {
                 "team_strength_logodds": parts["elo"],
                 "side_logodds": parts["bias"],
-                "draft_logodds": round(sum(parts[k] for k in draft_keys), 4),
+                "draft_logodds": round(sum(parts.get(k, 0.0) for k in draft_keys), 4),
+                "context_logodds": round(sum(parts.get(k, 0.0) for k in context_keys), 4),
                 "by_feature": parts,
                 "our_elo": round(elo_our, 1),
                 "opp_elo": round(elo_opp, 1),
+                "h2h_our_wins": hw,
+                "h2h_games": hn,
+                "our_recent_form": round(fb, 3),
+                "opp_recent_form": round(fr, 3),
+                "form_window": self.form[our_team].maxlen,
             },
             "model": {
                 "type": self.spec["model_type"],
+                "version": self.spec.get("model_version", "v1"),
                 "trained": True,
                 "test_from": sp["test"]["from"], "test_to": sp["test"]["to"],
                 "test_games": tm["games"],
@@ -165,6 +228,7 @@ class WinModel:
         s = self.spec
         return {
             "model_type": s["model_type"],
+            "model_version": s.get("model_version", "v1"),
             "features": s["features"],
             "weights": s["weights"],
             "hyperparameters": s["hyperparameters"],

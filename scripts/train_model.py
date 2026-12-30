@@ -11,6 +11,10 @@ use information available before each game (walk-forward statistics):
   comfort_games    sum over blue picks of min(team games on champion, 10)/10, minus red
   matchup          sum over all 5x5 blue-pick vs red-pick pairs of shrunk (historical win rate - 0.5)
   synergy          sum over blue allied pairs of shrunk (pair win rate - 0.5), minus red pairs
+  head_to_head     blue win rate in earlier meetings of the two teams, shrunk to 0.5 (0 if never met)
+  recent_champ_strength  champion win rates with a 14-day half-life decay, blue picks minus red picks
+  recent_form      blue win rate over its last 10 games minus red's (0.5 before any game)
+  experience       log(1 + earlier games) of blue minus red
 
 Split: train on games before %(cut)s, test out-of-sample on games from %(cut)s onward.
 Hyper-parameters (K, L2) are chosen on a validation slice inside the training period
@@ -26,6 +30,8 @@ from __future__ import annotations
 
 import gzip
 import itertools
+from collections import deque
+from datetime import date
 import json
 import math
 import sys
@@ -36,9 +42,13 @@ ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "data" / "games.json.gz"
 CUT = "2026-10-01"
 VAL = "2026-07-01"
-FEATURES = ["bias", "elo", "champ_strength", "team_comfort", "comfort_games", "matchup", "synergy"]
-K_GRID = [16, 24, 32, 40, 48, 64, 80, 96]
-L2_GRID = [1.0, 3.0, 10.0, 30.0, 100.0, 300.0, 1000.0]
+FEATURES = ["bias", "elo", "champ_strength", "team_comfort", "comfort_games", "matchup", "synergy",
+            "head_to_head", "recent_champ_strength", "recent_form", "experience"]
+V1_FEATURES = FEATURES[:7]
+K_GRID = [32, 48, 64, 80]
+L2_GRID = [3.0, 10.0, 30.0, 100.0]
+HALF_LIFE_GRID = [14.0, 21.0, 30.0, 45.0, 60.0]
+FORM_WINDOW = 10
 
 
 def logit(p: float) -> float:
@@ -56,8 +66,15 @@ def sigmoid(x: float) -> float:
 class FeatureState:
     """Walk-forward statistics. Call features() before update() for each game."""
 
-    def __init__(self, k: float = 24.0):
+    def __init__(self, k: float = 24.0, half_life: float = 14.0):
         self.k = k
+        self.half_life = half_life
+        self.dcp: dict[str, float] = defaultdict(float)
+        self.dcw: dict[str, float] = defaultdict(float)
+        self.last_day: date | None = None
+        self.form: dict[str, deque] = defaultdict(lambda: deque(maxlen=FORM_WINDOW))
+        self.h2h: dict[tuple, list] = defaultdict(lambda: [0.0, 0.0])  # (a, b) -> [a wins, games]
+        self.team_games: dict[str, int] = defaultdict(int)
         self.elo: dict[str, float] = defaultdict(lambda: 1500.0)
         self.cp: dict[str, float] = defaultdict(float)
         self.cw: dict[str, float] = defaultdict(float)
@@ -98,6 +115,27 @@ class FeatureState:
     def synergy_sum(self, picks) -> float:
         return sum(self.synergy_value(a, b) for a, b in itertools.combinations(sorted(picks), 2))
 
+    def advance_day(self, day: str) -> None:
+        """Decay the recent champion statistics for every day that passed since the previous game."""
+        d = date.fromisoformat(day)
+        if self.last_day is not None and d > self.last_day:
+            f = 0.5 ** ((d - self.last_day).days / self.half_life)
+            for dct in (self.dcp, self.dcw):
+                for key in list(dct):
+                    dct[key] *= f
+        self.last_day = d
+
+    def recent_champ_wr(self, c: str) -> float:
+        return (self.dcw[c] + 5.0) / (self.dcp[c] + 10.0)
+
+    def head_to_head(self, blue: str, red: str) -> float:
+        wins, n = self.h2h[(blue, red)]
+        return (wins + 1.0) / (n + 2.0) - 0.5 if n else 0.0
+
+    def recent_form(self, team: str) -> float:
+        f = self.form[team]
+        return sum(f) / len(f) if f else 0.5
+
     def features(self, blue: str, red: str, pb: list[str], pr: list[str]) -> list[float]:
         cb = [self.team_comfort(blue, c) for c in pb]
         cr = [self.team_comfort(red, c) for c in pr]
@@ -109,10 +147,22 @@ class FeatureState:
             sum(x[1] for x in cb) - sum(x[1] for x in cr),
             self.matchup_sum(pb, pr),
             self.synergy_sum(pb) - self.synergy_sum(pr),
+            self.head_to_head(blue, red),
+            sum(self.recent_champ_wr(c) - 0.5 for c in pb) - sum(self.recent_champ_wr(c) - 0.5 for c in pr),
+            self.recent_form(blue) - self.recent_form(red),
+            math.log1p(self.team_games[blue]) - math.log1p(self.team_games[red]),
         ]
 
     def update(self, blue: str, red: str, pb: list[str], pr: list[str], blue_won: bool) -> None:
         y = 1.0 if blue_won else 0.0
+        self.form[blue].append(y)
+        self.form[red].append(1.0 - y)
+        self.h2h[(blue, red)][0] += y
+        self.h2h[(blue, red)][1] += 1
+        self.h2h[(red, blue)][0] += 1.0 - y
+        self.h2h[(red, blue)][1] += 1
+        self.team_games[blue] += 1
+        self.team_games[red] += 1
         eb = self.elo_expect(blue, red)
         self.elo[blue] += self.k * (y - eb)
         self.elo[red] -= self.k * (y - eb)
@@ -120,6 +170,8 @@ class FeatureState:
             for c in picks:
                 self.cp[c] += 1
                 self.cw[c] += win
+                self.dcp[c] += 1
+                self.dcw[c] += win
                 self.tp[(team, c)] += 1
                 self.tw[(team, c)] += win
             for a, b in itertools.combinations(sorted(picks), 2):
@@ -141,12 +193,13 @@ def load_games():
     return games
 
 
-def build(games, k):
-    st = FeatureState(k)
+def build(games, k, half_life=14.0):
+    st = FeatureState(k, half_life)
     X, Y, D = [], [], []
     for g in games:
         pb, pr = g["picks_blue"], g["picks_red"]
         won = g["winner"] == g["blue"]
+        st.advance_day(g["date"])
         X.append(st.features(g["blue"], g["red"], pb, pr))
         Y.append(1.0 if won else 0.0)
         D.append(g["date"])
@@ -232,20 +285,21 @@ def main() -> None:
     best = None
     cache = {}
     for k in K_GRID:
-        X, Y, D, _ = build(games, k)
-        cache[k] = (X, Y, D)
-        fit_idx = [i for i, d in enumerate(D) if d < VAL]
-        val_idx = [i for i, d in enumerate(D) if VAL <= d < CUT]
-        Xf, Yf = [X[i] for i in fit_idx], [Y[i] for i in fit_idx]
-        for l2 in L2_GRID:
-            w = fit(Xf, Yf, l2)
-            vm = metrics([predict(w, X[i]) for i in val_idx], [Y[i] for i in val_idx])
-            experiments.append({"k": k, "l2": l2, "validation": vm})
-            if best is None or vm["log_loss"] < best["validation"]["log_loss"]:
-                best = experiments[-1]
+        for hl in HALF_LIFE_GRID:
+            X, Y, D, _ = build(games, k, hl)
+            cache[(k, hl)] = (X, Y, D)
+            fit_idx = [i for i, d in enumerate(D) if d < VAL]
+            val_idx = [i for i, d in enumerate(D) if VAL <= d < CUT]
+            Xf, Yf = [X[i] for i in fit_idx], [Y[i] for i in fit_idx]
+            for l2 in L2_GRID:
+                w = fit(Xf, Yf, l2)
+                vm = metrics([predict(w, X[i]) for i in val_idx], [Y[i] for i in val_idx])
+                experiments.append({"k": k, "half_life_days": hl, "l2": l2, "validation": vm})
+                if best is None or vm["log_loss"] < best["validation"]["log_loss"]:
+                    best = experiments[-1]
         print(f"K={k} done", file=sys.stderr)
-    k, l2 = best["k"], best["l2"]
-    X, Y, D = cache[k]
+    k, hl, l2 = best["k"], best["half_life_days"], best["l2"]
+    X, Y, D = cache[(k, hl)]
     tr = [i for i, d in enumerate(D) if d < CUT]
     te = [i for i, d in enumerate(D) if d >= CUT]
     Xtr, Ytr = [X[i] for i in tr], [Y[i] for i in tr]
@@ -260,10 +314,38 @@ def main() -> None:
     model_test = metrics([predict(w, x) for x in Xte], Yte)
     model_train = metrics([predict(w, x) for x in Xtr], Ytr)
 
-    # Ablation: model without draft features, and contribution of matchup/synergy
+    # v1 model (the seven original features) refitted with its own validation-selected hyper-parameters
+    v1_best = None
+    for k1 in [16, 24, 32, 40, 48, 64, 80, 96]:
+        X1, Y1, D1, _ = build(games, k1, hl)
+        f1 = [i for i, d in enumerate(D1) if d < VAL]
+        v1 = [i for i, d in enumerate(D1) if VAL <= d < CUT]
+        for l1 in [1.0, 3.0, 10.0, 30.0, 100.0, 300.0, 1000.0]:
+            w1 = fit([X1[i] for i in f1], [Y1[i] for i in f1], l1, list(range(7)))
+            vm = metrics([predict(w1, X1[i], list(range(7))) for i in v1], [Y1[i] for i in v1])
+            if v1_best is None or vm["log_loss"] < v1_best[0]["log_loss"]:
+                v1_best = (vm, k1, l1)
+        print(f"v1 K={k1} done", file=sys.stderr)
+    _, k1, l1 = v1_best
+    X1, Y1, D1, _ = build(games, k1, hl)
+    tr1 = [i for i, d in enumerate(D1) if d < CUT]
+    te1 = [i for i, d in enumerate(D1) if d >= CUT]
+    w1 = fit([X1[i] for i in tr1], [Y1[i] for i in tr1], l1, list(range(7)))
+    v1_test = metrics([predict(w1, X1[i], list(range(7))) for i in te1], [Y1[i] for i in te1])
+
     abl = {}
-    for name, cols in {"no_draft_features": [0, 1], "no_matchup_synergy": [0, 1, 2, 3, 4],
-                       "no_team_comfort": [0, 1, 2, 5, 6]}.items():
+    all_cols = list(range(len(FEATURES)))
+    variants = {
+        "v1_features_only": list(range(7)),
+        "no_draft_features": [0, 1],
+        "no_matchup_synergy": [0, 1, 2, 3, 4, 7, 8, 9, 10],
+        "no_team_comfort": [0, 1, 2, 5, 6, 7, 8, 9, 10],
+        "without_head_to_head": [c for c in all_cols if c != 7],
+        "without_recent_champ_strength": [c for c in all_cols if c != 8],
+        "without_recent_form": [c for c in all_cols if c != 9],
+        "without_experience": [c for c in all_cols if c != 10],
+    }
+    for name, cols in variants.items():
         wa = fit(Xtr, Ytr, l2, cols)
         abl[name] = metrics([predict(wa, x, cols) for x in Xte], Yte)
 
@@ -271,6 +353,7 @@ def main() -> None:
     test_dates = [D[i] for i in te]
     report = {
         "model_type": "L2-regularised logistic regression (pure Python, Newton-Raphson)",
+        "model_version": "v2",
         "target": "blue side wins",
         "features": FEATURES,
         "split": {
@@ -278,19 +361,21 @@ def main() -> None:
             "test": {"from": min(test_dates), "to": max(test_dates), "games": len(te)},
             "validation_for_tuning": {"from": VAL, "to": "2026-09-30"},
         },
-        "hyperparameters": {"elo_k": k, "l2": l2, "selected_by": "lowest validation log-loss"},
+        "hyperparameters": {"elo_k": k, "l2": l2, "half_life_days": hl, "form_window": FORM_WINDOW,
+                            "selected_by": "lowest validation log-loss"},
         "weights": {f: round(v, 6) for f, v in zip(FEATURES, w)},
         "train_metrics": model_train,
         "test_metrics": model_test,
         "baselines_test": {
             "constant_train_blue_win_rate": {"blue_win_rate": round(base_rate, 4), **base},
             "side_plus_elo_only": elo_only,
+            "v1_model": {"elo_k": k1, "l2": l1, **v1_test},
         },
         "ablations_test": abl,
         "calibration_test": calibration([predict(w, x) for x in Xte], Yte),
         "experiments": experiments,
     }
-    runtime = {kk: report[kk] for kk in ("model_type", "target", "features", "split", "hyperparameters",
+    runtime = {kk: report[kk] for kk in ("model_type", "model_version", "target", "features", "split", "hyperparameters",
                                           "weights", "train_metrics", "test_metrics", "baselines_test",
                                           "ablations_test", "calibration_test")}
     runtime["elo_start"] = 1500.0

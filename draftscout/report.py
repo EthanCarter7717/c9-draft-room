@@ -45,6 +45,8 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
 .muted{color:#6b7a99}.small{font-size:11px}
 ol.findings{margin:4px 0 4px 18px;padding:0}ol.findings li{margin:3px 0}
 .cols{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.cols3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:16px}
+@media print{.cols3{grid-template-columns:1fr 1fr 1fr}}
 .toolbar{max-width:980px;margin:12px auto 0;display:flex;gap:8px;justify-content:flex-end}
 .toolbar button,.toolbar a{font:inherit;padding:6px 12px;border-radius:6px;border:1px solid #00a3e0;background:#00a3e0;color:#fff;text-decoration:none;cursor:pointer}
 .toolbar a{background:#fff;color:#0b3d66}
@@ -128,6 +130,25 @@ def render_report(rep: dict) -> str:
 
     pre = rep["pre_draft_win_probability"]
     window = f"since {_e(rep['since'])}" if rep.get("since") else "full sample"
+    tm_data = rep.get("threat_matrix") or {"blue_side": [], "red_side": [], "flex_picks": [], "side_games": {"blue": 0, "red": 0}}
+
+    def _threat_table(title, rows, sub):
+        body = "".join(
+            f"<tr><td>{_e(x['champion'])} <small class='muted'>{_e(x['role'])}</small></td><td class='num'>{x['picks']}/{x['side_games']}</td>"
+            f"<td class='num'>{_pct(x['win_rate'])}</td><td class='num'>{x['banned_against']}</td></tr>" for x in rows[:6])
+        return (f"<div><h3>{_e(title)} <small class='muted'>{_e(sub)}</small></h3><table><tr><th>Champion</th><th class='num'>Picks</th>"
+                f"<th class='num'>Win%</th><th class='num'>Banned vs</th></tr>{body or '<tr><td colspan=4>–</td></tr>'}</table></div>")
+
+    flex_body = "".join(
+        f"<tr><td>{_e(x['champion'])}</td><td>{' '.join(_e(q['role']) + ' ' + str(q['games']) for q in x['roles'])}</td>"
+        f"<td class='num'>{x['picks']}</td><td class='num'>{_pct(x['win_rate'])}</td></tr>" for x in tm_data["flex_picks"][:6])
+    threat_html = (_threat_table(f"{opp} on blue side", tm_data["blue_side"], f"{tm_data['side_games']['blue']} games")
+                   + _threat_table(f"{opp} on red side", tm_data["red_side"], f"{tm_data['side_games']['red']} games")
+                   + f"<div><h3>Flex picks <small class='muted'>played in 2+ roles</small></h3><table><tr><th>Champion</th><th>Roles</th>"
+                     f"<th class='num'>Picks</th><th class='num'>Win%</th></tr>{flex_body or '<tr><td colspan=4>–</td></tr>'}</table></div>")
+    v1 = mv.get("baselines_test", {}).get("v1_model")
+    v1_row = (f"<tr><td>Previous v1 model (side + Elo + draft)</td><td class='num'>{v1['games']}</td><td class='num'>{v1['accuracy'] * 100:.1f}%</td>"
+              f"<td class='num'>{v1['brier']:.4f}</td><td class='num'>{v1['log_loss']:.4f}</td></tr>") if v1 else ""
 
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -170,14 +191,18 @@ def render_report(rep: dict) -> str:
 <table><tr><th>Champion</th><th>Role</th><th class="num">{_e(us)} picks</th><th class="num">Win%</th><th class="num">Recent-patch picks</th><th class="num">Recent win%</th></tr>{fp}</table>
 <p class="note">Ranked by team comfort, recent-patch meta strength, and (once the draft starts) matchup and synergy evidence. Use the Draft board for live, role-aware recommendations.</p>
 
-<h2>6 · Head-to-head</h2>
+<h2>6 · Target-ban &amp; flex-pick threat matrix</h2>
+<div class="cols3">{threat_html}</div>
+<p class="note">Signature picks of {_e(opp)} split by side, plus champions they have played in two or more roles (flex picks). Counts are from the selected window.</p>
+
+<h2>7 · Head-to-head</h2>
 {h2h}
 
-<h2>7 · Win-probability model validation</h2>
+<h2>8 · Win-probability model validation</h2>
 <table>
 <tr><th>Model</th><th class="num">Test games</th><th class="num">Accuracy</th><th class="num">Brier</th><th class="num">Log-loss</th></tr>
-<tr><td>{_e(mv['model_type'])}</td><td class="num">{tm['games']}</td><td class='num'>{tm['accuracy'] * 100:.1f}%</td><td class="num">{tm['brier']:.4f}</td><td class="num">{tm['log_loss']:.4f}</td></tr>
-<tr><td>Baseline: side + Elo only</td><td class="num">{elo['games']}</td><td class='num'>{elo['accuracy'] * 100:.1f}%</td><td class="num">{elo['brier']:.4f}</td><td class="num">{elo['log_loss']:.4f}</td></tr>
+<tr><td>{_e(mv['model_type'])} ({_e(mv.get('model_version', 'v1'))})</td><td class="num">{tm['games']}</td><td class='num'>{tm['accuracy'] * 100:.1f}%</td><td class="num">{tm['brier']:.4f}</td><td class="num">{tm['log_loss']:.4f}</td></tr>
+{v1_row}<tr><td>Baseline: side + Elo only</td><td class="num">{elo['games']}</td><td class='num'>{elo['accuracy'] * 100:.1f}%</td><td class="num">{elo['brier']:.4f}</td><td class="num">{elo['log_loss']:.4f}</td></tr>
 <tr><td>Baseline: constant (train blue win rate {_pct(base['blue_win_rate'])})</td><td class="num">{base['games']}</td><td class='num'>{base['accuracy'] * 100:.1f}%</td><td class="num">{base['brier']:.4f}</td><td class="num">{base['log_loss']:.4f}</td></tr>
 </table>
 <p class="note">Chronological split: trained on {sp['train']['games']:,} games ({_e(sp['train']['from'])} → {_e(sp['train']['to'])}), evaluated out-of-sample on {sp['test']['games']:,} games ({_e(sp['test']['from'])} → {_e(sp['test']['to'])}). Lower Brier and log-loss are better. Draft outcomes are inherently noisy; treat probabilities as a guide, not a guarantee.</p>

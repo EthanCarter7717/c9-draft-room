@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>C9 Draft Room · Fearless Draft Scouting</title>
+<meta name="description" content="Fearless-aware League of Legends draft scouting and draft management for coaches.">
 <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
@@ -82,9 +83,34 @@
         <div class="wp"><div class="wp-bar"><div id="wpFill"></div></div><div id="wpText" class="wp-text"></div></div>
         <div id="wpParts" class="muted small"></div>
         <div id="wpModel" class="muted small"></div>
+        <div id="contextLine" class="context-line"></div>
         <h3 id="recTitle">Recommendations</h3>
         <table id="recs"></table>
       </div>
+    </div>
+    <div class="card">
+      <h3>Draft win-probability trajectory <span class="muted small">model probability for our team after every action</span></h3>
+      <div id="trajectory" class="trajectory"></div>
+      <div id="turningPoint" class="turning"></div>
+    </div>
+    <div class="grid2">
+      <div class="card">
+        <h3>Team composition breakdown <span class="muted small">curated champion tags</span></h3>
+        <div id="compositions"></div>
+      </div>
+      <div class="card">
+        <h3>Model impact of the next action <span class="muted small" id="impactSub"></span></h3>
+        <table id="impacts"></table>
+        <p class="muted small" id="impactNote"></p>
+      </div>
+    </div>
+    <div class="card">
+      <h3>Opponent target-ban &amp; flex-pick threat matrix</h3>
+      <div id="threats" class="grid3"></div>
+    </div>
+    <div class="card">
+      <h3>Fearless series planner <span class="muted small">champion exhaustion by role</span></h3>
+      <div id="planner"></div>
     </div>
   </section>
 

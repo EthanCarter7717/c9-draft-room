@@ -1,0 +1,65 @@
+### C9 Draft Room API checks (PyCharm / IntelliJ HTTP Client)
+### Start the server first: python3 -m draftscout.server --port 8000
+
+@host = http://127.0.0.1:8000
+
+### Health
+GET {{host}}/api/health
+
+### Dataset metadata
+GET {{host}}/api/meta
+
+### Team search
+GET {{host}}/api/teams?q=liq&limit=10
+
+### Opponent tendencies
+GET {{host}}/api/scout?team=Team%20Liquid
+
+### Coaching insights
+GET {{host}}/api/insights?opponent=Team%20Liquid&team=Cloud9
+
+### Head-to-head
+GET {{host}}/api/h2h?team=Cloud9&opponent=Team%20Liquid
+
+### Model validation summary (v2)
+GET {{host}}/api/model
+
+### Live draft: Cloud9 (blue) vs Team Liquid after 12 actions.
+### Response includes trajectory, turning point, model deltas, threat matrix,
+### composition breakdown and the Fearless series planner.
+POST {{host}}/api/draft
+Content-Type: application/json
+
+{
+  "opponent": "Team Liquid",
+  "our_team": "Cloud9",
+  "our_side": "blue",
+  "game_number": 1,
+  "fearless": true,
+  "actions": [
+    {"champion": "Rumble"}, {"champion": "Xin Zhao"}, {"champion": "Vi"},
+    {"champion": "Pantheon"}, {"champion": "Yone"}, {"champion": "Orianna"},
+    {"champion": "Ambessa"}, {"champion": "Ryze"}, {"champion": "Jayce"},
+    {"champion": "Taliyah"}, {"champion": "Sivir"}, {"champion": "Poppy"}
+  ]
+}
+
+### Fearless game 3 with earlier picks locked
+POST {{host}}/api/draft
+Content-Type: application/json
+
+{
+  "opponent": "Team Liquid",
+  "our_team": "Cloud9",
+  "our_side": "blue",
+  "game_number": 3,
+  "fearless": true,
+  "previous_games": [
+    {"our": ["Ambessa", "Ryze", "Jayce", "Taliyah", "Sivir"], "opp": ["Poppy", "Alistar", "Rakan", "KSante", "Renekton"]},
+    {"our": ["Vi", "Ahri", "Jinx", "Nautilus", "Gnar"], "opp": ["Xin Zhao", "Sylas", "Ezreal", "Leona", "Kennen"]}
+  ],
+  "actions": [{"champion": "Varus"}, {"champion": "Orianna"}, {"champion": "Yone"}]
+}
+
+### Pre-match report data
+GET {{host}}/api/report?opponent=Team%20Liquid&team=Cloud9

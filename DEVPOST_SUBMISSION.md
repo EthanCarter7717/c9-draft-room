@@ -1,8 +1,18 @@
 # Devpost submission draft: C9 Draft Room
 
-**Tagline:** Fearless-aware draft scouting for Cloud9 coaches, with role-aware counter-pick suggestions, a chronologically validated win-probability model, and a one-click printable pre-match report.
+**Tagline:** Fearless-aware draft scouting for Cloud9 coaches, with role-aware counter-pick suggestions, a chronologically validated win-probability model, a draft win-probability trajectory, and a one-click printable pre-match report.
 
 **Category:** Category 2 (LoL): Macro Scouting & Draft Management System
+
+## What's new in v2
+
+- **Stronger win model, same honest validation.** Added walk-forward head-to-head, recent champion strength (14-day half-life), recent 10-game form and team experience. On the same 1,353 unseen games (2026-10-01 to 2026-12-19): accuracy **61.1%** (was 60.4%), Brier **0.2254** (was 0.2272), log-loss **0.6407** (was 0.6445). Hyper-parameters and features were selected on the validation window only.
+- **Draft win-probability trajectory** with the **Draft turning point**, the pick that moved the probability most.
+- **Explainable recommendations:** each pick suggestion shows the model's change in our win probability; ban suggestions show a denial value.
+- **Opponent target-ban & flex-pick threat matrix**, split by blue and red side, also in the printable report.
+- **Team composition breakdown:** damage mix, power curve and draft traits from curated champion tags.
+- **Fearless series planner:** champion exhaustion and pool pressure by role for games 2-5.
+- **49 automated tests** (was 30), and a PyCharm HTTP Client file `api-checks.http`.
 
 ## Inspiration
 
@@ -30,8 +40,9 @@ Chronological split: hyper-parameters were selected on a validation window insid
 
 | Test period | Accuracy | Brier | Log-loss |
 |---|---|---|---|
-| Full model | 60.4% | 0.2272 | 0.6445 |
-| Side + Elo only | 59.8% | 0.2301 | 0.6508 |
+| **v2 full model** | **61.1%** | **0.2254** | **0.6407** |
+| Previous v1 model | 60.4% | 0.2272 | 0.6445 |
+| Side + Elo only | 59.8% | 0.2301 | 0.6507 |
 | Constant baseline | 54.9% | 0.2480 | 0.6891 |
 
 We report these numbers as measured. Draft features improve probability quality over Elo alone, and outcomes remain noisy.
@@ -47,7 +58,7 @@ We report these numbers as measured. Draft features improve probability quality 
 - Role-aware recommendations with visible evidence.
 - A real out-of-sample validation, shown in the UI.
 - A printable coach dossier.
-- 28 passing automated tests.
+- 49 passing automated tests.
 
 ## What's next
 
@@ -96,6 +107,10 @@ Fixes made from the inspection output (all 28 tests still pass):
 - Added `import urllib.error` in `tests/test_upgrades.py`, which uses `urllib.error.HTTPError`.
 
 What remains (106) is intentionally left as is: 54 spelling notices on champion names, identifiers and product names (for example "Leaguepedia", "Devpost", "logodds"); 22 PEP 8 naming notices on conventional matrix names (`X`, `Y`, `Xtr`) and on `do_GET`/`do_POST`, which `http.server` requires; 7 type-checker notices that are false positives from untyped dicts, `gzip.open` and `ThreadingHTTPServer`; 7 "type alias" notices pointing at the loop index `i` in `enumerate(...)`; 5 lambda-parameter shadowing notices; 5 Markdown table-formatting notices; 4 grammar notices ("hyper-parameters", and ".." in a docstring range); 1 inconsistent-return notice on a bare `return` in the HTTP handler; and 1 unresolved reference to pandas `iloc`.
+
+### v2 inspection pass
+
+The headless inspection was rerun after v2. It found an unused parameter in `fearless_series_planner`, an unused local in `annotate_model_deltas`, and an unused import in `tests/test_v2.py`; all three were removed. Remaining findings are the same benign categories as before, plus champion-name spelling notices in the curated champion-tag file.
 
 ## Data attribution
 

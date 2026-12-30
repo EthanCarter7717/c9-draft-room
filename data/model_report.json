@@ -1,5 +1,6 @@
 {
   "model_type": "L2-regularised logistic regression (pure Python, Newton-Raphson)",
+  "model_version": "v2",
   "target": "blue side wins",
   "features": [
     "bias",
@@ -8,7 +9,11 @@
     "team_comfort",
     "comfort_games",
     "matchup",
-    "synergy"
+    "synergy",
+    "head_to_head",
+    "recent_champ_strength",
+    "recent_form",
+    "experience"
   ],
   "split": {
     "train": {
@@ -28,29 +33,35 @@
   },
   "hyperparameters": {
     "elo_k": 64,
-    "l2": 10.0,
+    "l2": 30.0,
+    "half_life_days": 14.0,
+    "form_window": 10,
     "selected_by": "lowest validation log-loss"
   },
   "weights": {
-    "bias": 0.106047,
-    "elo": 0.64384,
-    "champ_strength": 0.417392,
-    "team_comfort": 0.130189,
-    "comfort_games": 0.049634,
-    "matchup": 0.231823,
-    "synergy": 0.272676
+    "bias": 0.109554,
+    "elo": 0.442497,
+    "champ_strength": 0.139254,
+    "team_comfort": 0.124028,
+    "comfort_games": -0.001333,
+    "matchup": 0.200107,
+    "synergy": 0.243533,
+    "head_to_head": 0.768138,
+    "recent_champ_strength": 0.436168,
+    "recent_form": 0.467815,
+    "experience": 0.116766
   },
   "train_metrics": {
     "games": 25559,
-    "accuracy": 0.6321,
-    "brier": 0.2243,
-    "log_loss": 0.6396
+    "accuracy": 0.636,
+    "brier": 0.2225,
+    "log_loss": 0.6355
   },
   "test_metrics": {
     "games": 1353,
-    "accuracy": 0.6038,
-    "brier": 0.2272,
-    "log_loss": 0.6445
+    "accuracy": 0.6105,
+    "brier": 0.2254,
+    "log_loss": 0.6407
   },
   "baselines_test": {
     "constant_train_blue_win_rate": {
@@ -64,620 +75,978 @@
       "games": 1353,
       "accuracy": 0.5979,
       "brier": 0.2301,
-      "log_loss": 0.6508
+      "log_loss": 0.6507
+    },
+    "v1_model": {
+      "elo_k": 64,
+      "l2": 10.0,
+      "games": 1353,
+      "accuracy": 0.6038,
+      "brier": 0.2272,
+      "log_loss": 0.6445
     }
   },
   "ablations_test": {
+    "v1_features_only": {
+      "games": 1353,
+      "accuracy": 0.6038,
+      "brier": 0.2272,
+      "log_loss": 0.6446
+    },
     "no_draft_features": {
       "games": 1353,
       "accuracy": 0.5979,
       "brier": 0.2301,
-      "log_loss": 0.6508
+      "log_loss": 0.6507
     },
     "no_matchup_synergy": {
       "games": 1353,
-      "accuracy": 0.6061,
-      "brier": 0.2273,
-      "log_loss": 0.6446
+      "accuracy": 0.6053,
+      "brier": 0.2255,
+      "log_loss": 0.6411
     },
     "no_team_comfort": {
       "games": 1353,
-      "accuracy": 0.6098,
-      "brier": 0.2284,
-      "log_loss": 0.6472
+      "accuracy": 0.6075,
+      "brier": 0.2259,
+      "log_loss": 0.6418
+    },
+    "without_head_to_head": {
+      "games": 1353,
+      "accuracy": 0.6075,
+      "brier": 0.2268,
+      "log_loss": 0.6437
+    },
+    "without_recent_champ_strength": {
+      "games": 1353,
+      "accuracy": 0.6112,
+      "brier": 0.2256,
+      "log_loss": 0.6411
+    },
+    "without_recent_form": {
+      "games": 1353,
+      "accuracy": 0.6061,
+      "brier": 0.225,
+      "log_loss": 0.64
+    },
+    "without_experience": {
+      "games": 1353,
+      "accuracy": 0.6031,
+      "brier": 0.2259,
+      "log_loss": 0.6417
     }
   },
   "calibration_test": [
     {
       "bin": 1,
       "games": 270,
-      "mean_predicted": 0.3283,
-      "observed_blue_win_rate": 0.3704
+      "mean_predicted": 0.3231,
+      "observed_blue_win_rate": 0.337
     },
     {
       "bin": 2,
       "games": 271,
-      "mean_predicted": 0.4732,
-      "observed_blue_win_rate": 0.476
+      "mean_predicted": 0.47,
+      "observed_blue_win_rate": 0.5018
     },
     {
       "bin": 3,
       "games": 270,
-      "mean_predicted": 0.5484,
+      "mean_predicted": 0.5517,
       "observed_blue_win_rate": 0.5185
     },
     {
       "bin": 4,
       "games": 271,
-      "mean_predicted": 0.6253,
-      "observed_blue_win_rate": 0.6273
+      "mean_predicted": 0.6387,
+      "observed_blue_win_rate": 0.6199
     },
     {
       "bin": 5,
       "games": 271,
-      "mean_predicted": 0.7608,
-      "observed_blue_win_rate": 0.7528
+      "mean_predicted": 0.7703,
+      "observed_blue_win_rate": 0.7675
     }
   ],
   "experiments": [
     {
-      "k": 16,
-      "l2": 1.0,
-      "validation": {
-        "games": 4068,
-        "accuracy": 0.6268,
-        "brier": 0.226,
-        "log_loss": 0.6438
-      }
-    },
-    {
-      "k": 16,
+      "k": 32,
+      "half_life_days": 14.0,
       "l2": 3.0,
       "validation": {
         "games": 4068,
-        "accuracy": 0.6271,
-        "brier": 0.226,
-        "log_loss": 0.6438
+        "accuracy": 0.6436,
+        "brier": 0.2217,
+        "log_loss": 0.6341
       }
     },
     {
-      "k": 16,
+      "k": 32,
+      "half_life_days": 14.0,
       "l2": 10.0,
       "validation": {
         "games": 4068,
-        "accuracy": 0.6273,
-        "brier": 0.2259,
-        "log_loss": 0.6437
+        "accuracy": 0.646,
+        "brier": 0.2217,
+        "log_loss": 0.634
       }
     },
     {
-      "k": 16,
+      "k": 32,
+      "half_life_days": 14.0,
       "l2": 30.0,
       "validation": {
         "games": 4068,
-        "accuracy": 0.6293,
-        "brier": 0.2259,
-        "log_loss": 0.6435
+        "accuracy": 0.647,
+        "brier": 0.2216,
+        "log_loss": 0.6338
       }
     },
     {
-      "k": 16,
+      "k": 32,
+      "half_life_days": 14.0,
       "l2": 100.0,
       "validation": {
         "games": 4068,
-        "accuracy": 0.631,
-        "brier": 0.226,
-        "log_loss": 0.6435
+        "accuracy": 0.649,
+        "brier": 0.2217,
+        "log_loss": 0.6339
       }
     },
     {
-      "k": 16,
-      "l2": 300.0,
-      "validation": {
-        "games": 4068,
-        "accuracy": 0.6308,
-        "brier": 0.2266,
-        "log_loss": 0.6446
-      }
-    },
-    {
-      "k": 16,
-      "l2": 1000.0,
-      "validation": {
-        "games": 4068,
-        "accuracy": 0.6256,
-        "brier": 0.229,
-        "log_loss": 0.6497
-      }
-    },
-    {
-      "k": 24,
-      "l2": 1.0,
-      "validation": {
-        "games": 4068,
-        "accuracy": 0.6367,
-        "brier": 0.2244,
-        "log_loss": 0.6402
-      }
-    },
-    {
-      "k": 24,
+      "k": 32,
+      "half_life_days": 21.0,
       "l2": 3.0,
       "validation": {
         "games": 4068,
-        "accuracy": 0.6367,
-        "brier": 0.2244,
-        "log_loss": 0.6401
+        "accuracy": 0.6453,
+        "brier": 0.2218,
+        "log_loss": 0.6342
       }
     },
     {
-      "k": 24,
+      "k": 32,
+      "half_life_days": 21.0,
       "l2": 10.0,
       "validation": {
         "games": 4068,
-        "accuracy": 0.6369,
-        "brier": 0.2244,
-        "log_loss": 0.6401
+        "accuracy": 0.6468,
+        "brier": 0.2217,
+        "log_loss": 0.6341
       }
     },
     {
-      "k": 24,
+      "k": 32,
+      "half_life_days": 21.0,
       "l2": 30.0,
       "validation": {
         "games": 4068,
-        "accuracy": 0.6359,
-        "brier": 0.2244,
-        "log_loss": 0.64
+        "accuracy": 0.647,
+        "brier": 0.2217,
+        "log_loss": 0.6339
       }
     },
     {
-      "k": 24,
+      "k": 32,
+      "half_life_days": 21.0,
       "l2": 100.0,
       "validation": {
         "games": 4068,
-        "accuracy": 0.6367,
-        "brier": 0.2244,
-        "log_loss": 0.6399
-      }
-    },
-    {
-      "k": 24,
-      "l2": 300.0,
-      "validation": {
-        "games": 4068,
-        "accuracy": 0.6359,
-        "brier": 0.2248,
-        "log_loss": 0.6406
-      }
-    },
-    {
-      "k": 24,
-      "l2": 1000.0,
-      "validation": {
-        "games": 4068,
-        "accuracy": 0.6286,
-        "brier": 0.2267,
-        "log_loss": 0.6448
+        "accuracy": 0.6495,
+        "brier": 0.2217,
+        "log_loss": 0.634
       }
     },
     {
       "k": 32,
-      "l2": 1.0,
-      "validation": {
-        "games": 4068,
-        "accuracy": 0.6399,
-        "brier": 0.2234,
-        "log_loss": 0.6379
-      }
-    },
-    {
-      "k": 32,
+      "half_life_days": 30.0,
       "l2": 3.0,
       "validation": {
         "games": 4068,
-        "accuracy": 0.6394,
-        "brier": 0.2234,
-        "log_loss": 0.6379
+        "accuracy": 0.6458,
+        "brier": 0.2218,
+        "log_loss": 0.6344
       }
     },
     {
       "k": 32,
+      "half_life_days": 30.0,
       "l2": 10.0,
       "validation": {
         "games": 4068,
-        "accuracy": 0.6401,
-        "brier": 0.2234,
-        "log_loss": 0.6379
+        "accuracy": 0.6468,
+        "brier": 0.2218,
+        "log_loss": 0.6342
       }
     },
     {
       "k": 32,
+      "half_life_days": 30.0,
       "l2": 30.0,
       "validation": {
         "games": 4068,
-        "accuracy": 0.6411,
-        "brier": 0.2234,
-        "log_loss": 0.6378
+        "accuracy": 0.6463,
+        "brier": 0.2217,
+        "log_loss": 0.6341
       }
     },
     {
       "k": 32,
+      "half_life_days": 30.0,
       "l2": 100.0,
       "validation": {
         "games": 4068,
-        "accuracy": 0.6401,
-        "brier": 0.2234,
-        "log_loss": 0.6377
+        "accuracy": 0.649,
+        "brier": 0.2218,
+        "log_loss": 0.6341
       }
     },
     {
       "k": 32,
-      "l2": 300.0,
-      "validation": {
-        "games": 4068,
-        "accuracy": 0.6357,
-        "brier": 0.2237,
-        "log_loss": 0.6382
-      }
-    },
-    {
-      "k": 32,
-      "l2": 1000.0,
-      "validation": {
-        "games": 4068,
-        "accuracy": 0.6327,
-        "brier": 0.2253,
-        "log_loss": 0.6417
-      }
-    },
-    {
-      "k": 40,
-      "l2": 1.0,
-      "validation": {
-        "games": 4068,
-        "accuracy": 0.6416,
-        "brier": 0.2228,
-        "log_loss": 0.6366
-      }
-    },
-    {
-      "k": 40,
+      "half_life_days": 45.0,
       "l2": 3.0,
       "validation": {
         "games": 4068,
-        "accuracy": 0.6411,
-        "brier": 0.2228,
-        "log_loss": 0.6366
+        "accuracy": 0.646,
+        "brier": 0.2219,
+        "log_loss": 0.6345
       }
     },
     {
-      "k": 40,
+      "k": 32,
+      "half_life_days": 45.0,
       "l2": 10.0,
       "validation": {
         "games": 4068,
-        "accuracy": 0.6411,
-        "brier": 0.2228,
-        "log_loss": 0.6365
+        "accuracy": 0.6472,
+        "brier": 0.2219,
+        "log_loss": 0.6344
       }
     },
     {
-      "k": 40,
+      "k": 32,
+      "half_life_days": 45.0,
       "l2": 30.0,
       "validation": {
         "games": 4068,
-        "accuracy": 0.6421,
-        "brier": 0.2228,
-        "log_loss": 0.6364
+        "accuracy": 0.6468,
+        "brier": 0.2218,
+        "log_loss": 0.6342
       }
     },
     {
-      "k": 40,
+      "k": 32,
+      "half_life_days": 45.0,
       "l2": 100.0,
       "validation": {
         "games": 4068,
-        "accuracy": 0.6431,
-        "brier": 0.2228,
-        "log_loss": 0.6364
+        "accuracy": 0.6482,
+        "brier": 0.2218,
+        "log_loss": 0.6342
       }
     },
     {
-      "k": 40,
-      "l2": 300.0,
+      "k": 32,
+      "half_life_days": 60.0,
+      "l2": 3.0,
       "validation": {
         "games": 4068,
-        "accuracy": 0.6413,
-        "brier": 0.223,
-        "log_loss": 0.6368
+        "accuracy": 0.6465,
+        "brier": 0.222,
+        "log_loss": 0.6346
       }
     },
     {
-      "k": 40,
-      "l2": 1000.0,
+      "k": 32,
+      "half_life_days": 60.0,
+      "l2": 10.0,
       "validation": {
         "games": 4068,
-        "accuracy": 0.6354,
-        "brier": 0.2244,
-        "log_loss": 0.6397
+        "accuracy": 0.648,
+        "brier": 0.2219,
+        "log_loss": 0.6344
+      }
+    },
+    {
+      "k": 32,
+      "half_life_days": 60.0,
+      "l2": 30.0,
+      "validation": {
+        "games": 4068,
+        "accuracy": 0.6463,
+        "brier": 0.2218,
+        "log_loss": 0.6342
+      }
+    },
+    {
+      "k": 32,
+      "half_life_days": 60.0,
+      "l2": 100.0,
+      "validation": {
+        "games": 4068,
+        "accuracy": 0.6475,
+        "brier": 0.2218,
+        "log_loss": 0.6343
       }
     },
     {
       "k": 48,
-      "l2": 1.0,
-      "validation": {
-        "games": 4068,
-        "accuracy": 0.6441,
-        "brier": 0.2225,
-        "log_loss": 0.6358
-      }
-    },
-    {
-      "k": 48,
+      "half_life_days": 14.0,
       "l2": 3.0,
       "validation": {
         "games": 4068,
-        "accuracy": 0.6438,
-        "brier": 0.2224,
-        "log_loss": 0.6358
+        "accuracy": 0.6453,
+        "brier": 0.2214,
+        "log_loss": 0.6333
       }
     },
     {
       "k": 48,
+      "half_life_days": 14.0,
       "l2": 10.0,
       "validation": {
         "games": 4068,
-        "accuracy": 0.6441,
-        "brier": 0.2224,
-        "log_loss": 0.6357
+        "accuracy": 0.6455,
+        "brier": 0.2213,
+        "log_loss": 0.6332
       }
     },
     {
       "k": 48,
+      "half_life_days": 14.0,
       "l2": 30.0,
+      "validation": {
+        "games": 4068,
+        "accuracy": 0.6477,
+        "brier": 0.2213,
+        "log_loss": 0.633
+      }
+    },
+    {
+      "k": 48,
+      "half_life_days": 14.0,
+      "l2": 100.0,
+      "validation": {
+        "games": 4068,
+        "accuracy": 0.6495,
+        "brier": 0.2213,
+        "log_loss": 0.6331
+      }
+    },
+    {
+      "k": 48,
+      "half_life_days": 21.0,
+      "l2": 3.0,
       "validation": {
         "games": 4068,
         "accuracy": 0.6448,
-        "brier": 0.2224,
-        "log_loss": 0.6357
+        "brier": 0.2214,
+        "log_loss": 0.6334
       }
     },
     {
       "k": 48,
-      "l2": 100.0,
+      "half_life_days": 21.0,
+      "l2": 10.0,
       "validation": {
         "games": 4068,
-        "accuracy": 0.6418,
-        "brier": 0.2224,
-        "log_loss": 0.6356
+        "accuracy": 0.6455,
+        "brier": 0.2214,
+        "log_loss": 0.6333
       }
     },
     {
       "k": 48,
-      "l2": 300.0,
+      "half_life_days": 21.0,
+      "l2": 30.0,
       "validation": {
         "games": 4068,
-        "accuracy": 0.6411,
-        "brier": 0.2226,
-        "log_loss": 0.6359
+        "accuracy": 0.6482,
+        "brier": 0.2213,
+        "log_loss": 0.6331
       }
     },
     {
       "k": 48,
-      "l2": 1000.0,
-      "validation": {
-        "games": 4068,
-        "accuracy": 0.6391,
-        "brier": 0.2238,
-        "log_loss": 0.6384
-      }
-    },
-    {
-      "k": 64,
-      "l2": 1.0,
-      "validation": {
-        "games": 4068,
-        "accuracy": 0.6394,
-        "brier": 0.2222,
-        "log_loss": 0.6352
-      }
-    },
-    {
-      "k": 64,
-      "l2": 3.0,
-      "validation": {
-        "games": 4068,
-        "accuracy": 0.6401,
-        "brier": 0.2222,
-        "log_loss": 0.6352
-      }
-    },
-    {
-      "k": 64,
-      "l2": 10.0,
-      "validation": {
-        "games": 4068,
-        "accuracy": 0.6409,
-        "brier": 0.2221,
-        "log_loss": 0.6351
-      }
-    },
-    {
-      "k": 64,
-      "l2": 30.0,
-      "validation": {
-        "games": 4068,
-        "accuracy": 0.6409,
-        "brier": 0.2221,
-        "log_loss": 0.6351
-      }
-    },
-    {
-      "k": 64,
+      "half_life_days": 21.0,
       "l2": 100.0,
       "validation": {
         "games": 4068,
-        "accuracy": 0.6389,
-        "brier": 0.2221,
-        "log_loss": 0.6351
+        "accuracy": 0.649,
+        "brier": 0.2213,
+        "log_loss": 0.6332
+      }
+    },
+    {
+      "k": 48,
+      "half_life_days": 30.0,
+      "l2": 3.0,
+      "validation": {
+        "games": 4068,
+        "accuracy": 0.6458,
+        "brier": 0.2215,
+        "log_loss": 0.6336
+      }
+    },
+    {
+      "k": 48,
+      "half_life_days": 30.0,
+      "l2": 10.0,
+      "validation": {
+        "games": 4068,
+        "accuracy": 0.647,
+        "brier": 0.2214,
+        "log_loss": 0.6334
+      }
+    },
+    {
+      "k": 48,
+      "half_life_days": 30.0,
+      "l2": 30.0,
+      "validation": {
+        "games": 4068,
+        "accuracy": 0.649,
+        "brier": 0.2214,
+        "log_loss": 0.6333
+      }
+    },
+    {
+      "k": 48,
+      "half_life_days": 30.0,
+      "l2": 100.0,
+      "validation": {
+        "games": 4068,
+        "accuracy": 0.6485,
+        "brier": 0.2214,
+        "log_loss": 0.6333
+      }
+    },
+    {
+      "k": 48,
+      "half_life_days": 45.0,
+      "l2": 3.0,
+      "validation": {
+        "games": 4068,
+        "accuracy": 0.6472,
+        "brier": 0.2216,
+        "log_loss": 0.6337
+      }
+    },
+    {
+      "k": 48,
+      "half_life_days": 45.0,
+      "l2": 10.0,
+      "validation": {
+        "games": 4068,
+        "accuracy": 0.647,
+        "brier": 0.2215,
+        "log_loss": 0.6336
+      }
+    },
+    {
+      "k": 48,
+      "half_life_days": 45.0,
+      "l2": 30.0,
+      "validation": {
+        "games": 4068,
+        "accuracy": 0.6485,
+        "brier": 0.2214,
+        "log_loss": 0.6334
+      }
+    },
+    {
+      "k": 48,
+      "half_life_days": 45.0,
+      "l2": 100.0,
+      "validation": {
+        "games": 4068,
+        "accuracy": 0.6472,
+        "brier": 0.2214,
+        "log_loss": 0.6334
+      }
+    },
+    {
+      "k": 48,
+      "half_life_days": 60.0,
+      "l2": 3.0,
+      "validation": {
+        "games": 4068,
+        "accuracy": 0.6463,
+        "brier": 0.2216,
+        "log_loss": 0.6338
+      }
+    },
+    {
+      "k": 48,
+      "half_life_days": 60.0,
+      "l2": 10.0,
+      "validation": {
+        "games": 4068,
+        "accuracy": 0.649,
+        "brier": 0.2215,
+        "log_loss": 0.6336
+      }
+    },
+    {
+      "k": 48,
+      "half_life_days": 60.0,
+      "l2": 30.0,
+      "validation": {
+        "games": 4068,
+        "accuracy": 0.6482,
+        "brier": 0.2214,
+        "log_loss": 0.6334
+      }
+    },
+    {
+      "k": 48,
+      "half_life_days": 60.0,
+      "l2": 100.0,
+      "validation": {
+        "games": 4068,
+        "accuracy": 0.6472,
+        "brier": 0.2214,
+        "log_loss": 0.6334
       }
     },
     {
       "k": 64,
-      "l2": 300.0,
+      "half_life_days": 14.0,
+      "l2": 3.0,
       "validation": {
         "games": 4068,
-        "accuracy": 0.6357,
-        "brier": 0.2223,
-        "log_loss": 0.6353
+        "accuracy": 0.6458,
+        "brier": 0.2212,
+        "log_loss": 0.6331
       }
     },
     {
       "k": 64,
-      "l2": 1000.0,
-      "validation": {
-        "games": 4068,
-        "accuracy": 0.6352,
-        "brier": 0.2232,
-        "log_loss": 0.6371
-      }
-    },
-    {
-      "k": 80,
-      "l2": 1.0,
-      "validation": {
-        "games": 4068,
-        "accuracy": 0.6374,
-        "brier": 0.2222,
-        "log_loss": 0.6353
-      }
-    },
-    {
-      "k": 80,
-      "l2": 3.0,
-      "validation": {
-        "games": 4068,
-        "accuracy": 0.6369,
-        "brier": 0.2222,
-        "log_loss": 0.6353
-      }
-    },
-    {
-      "k": 80,
+      "half_life_days": 14.0,
       "l2": 10.0,
       "validation": {
         "games": 4068,
-        "accuracy": 0.6374,
-        "brier": 0.2222,
-        "log_loss": 0.6353
+        "accuracy": 0.6455,
+        "brier": 0.2212,
+        "log_loss": 0.633
       }
     },
     {
-      "k": 80,
+      "k": 64,
+      "half_life_days": 14.0,
       "l2": 30.0,
       "validation": {
         "games": 4068,
-        "accuracy": 0.6369,
-        "brier": 0.2222,
-        "log_loss": 0.6352
+        "accuracy": 0.6453,
+        "brier": 0.2211,
+        "log_loss": 0.6328
       }
     },
     {
-      "k": 80,
+      "k": 64,
+      "half_life_days": 14.0,
       "l2": 100.0,
       "validation": {
         "games": 4068,
-        "accuracy": 0.6369,
-        "brier": 0.2222,
-        "log_loss": 0.6352
+        "accuracy": 0.6477,
+        "brier": 0.2212,
+        "log_loss": 0.6329
       }
     },
     {
-      "k": 80,
-      "l2": 300.0,
-      "validation": {
-        "games": 4068,
-        "accuracy": 0.6354,
-        "brier": 0.2223,
-        "log_loss": 0.6354
-      }
-    },
-    {
-      "k": 80,
-      "l2": 1000.0,
-      "validation": {
-        "games": 4068,
-        "accuracy": 0.6323,
-        "brier": 0.223,
-        "log_loss": 0.6369
-      }
-    },
-    {
-      "k": 96,
-      "l2": 1.0,
-      "validation": {
-        "games": 4068,
-        "accuracy": 0.6337,
-        "brier": 0.2224,
-        "log_loss": 0.6358
-      }
-    },
-    {
-      "k": 96,
+      "k": 64,
+      "half_life_days": 21.0,
       "l2": 3.0,
       "validation": {
         "games": 4068,
-        "accuracy": 0.6342,
-        "brier": 0.2224,
-        "log_loss": 0.6358
+        "accuracy": 0.6463,
+        "brier": 0.2213,
+        "log_loss": 0.6332
       }
     },
     {
-      "k": 96,
+      "k": 64,
+      "half_life_days": 21.0,
       "l2": 10.0,
       "validation": {
         "games": 4068,
-        "accuracy": 0.6354,
-        "brier": 0.2224,
-        "log_loss": 0.6358
+        "accuracy": 0.6465,
+        "brier": 0.2212,
+        "log_loss": 0.6331
       }
     },
     {
-      "k": 96,
+      "k": 64,
+      "half_life_days": 21.0,
       "l2": 30.0,
       "validation": {
         "games": 4068,
-        "accuracy": 0.6364,
-        "brier": 0.2224,
-        "log_loss": 0.6358
+        "accuracy": 0.6482,
+        "brier": 0.2212,
+        "log_loss": 0.6329
       }
     },
     {
-      "k": 96,
+      "k": 64,
+      "half_life_days": 21.0,
       "l2": 100.0,
       "validation": {
         "games": 4068,
-        "accuracy": 0.635,
-        "brier": 0.2224,
-        "log_loss": 0.6357
+        "accuracy": 0.65,
+        "brier": 0.2212,
+        "log_loss": 0.633
       }
     },
     {
-      "k": 96,
-      "l2": 300.0,
+      "k": 64,
+      "half_life_days": 30.0,
+      "l2": 3.0,
       "validation": {
         "games": 4068,
-        "accuracy": 0.6325,
-        "brier": 0.2225,
-        "log_loss": 0.6359
+        "accuracy": 0.648,
+        "brier": 0.2214,
+        "log_loss": 0.6333
       }
     },
     {
-      "k": 96,
-      "l2": 1000.0,
+      "k": 64,
+      "half_life_days": 30.0,
+      "l2": 10.0,
       "validation": {
         "games": 4068,
-        "accuracy": 0.6293,
-        "brier": 0.2232,
-        "log_loss": 0.6372
+        "accuracy": 0.6477,
+        "brier": 0.2213,
+        "log_loss": 0.6332
+      }
+    },
+    {
+      "k": 64,
+      "half_life_days": 30.0,
+      "l2": 30.0,
+      "validation": {
+        "games": 4068,
+        "accuracy": 0.6477,
+        "brier": 0.2212,
+        "log_loss": 0.6331
+      }
+    },
+    {
+      "k": 64,
+      "half_life_days": 30.0,
+      "l2": 100.0,
+      "validation": {
+        "games": 4068,
+        "accuracy": 0.6492,
+        "brier": 0.2213,
+        "log_loss": 0.6331
+      }
+    },
+    {
+      "k": 64,
+      "half_life_days": 45.0,
+      "l2": 3.0,
+      "validation": {
+        "games": 4068,
+        "accuracy": 0.6472,
+        "brier": 0.2214,
+        "log_loss": 0.6335
+      }
+    },
+    {
+      "k": 64,
+      "half_life_days": 45.0,
+      "l2": 10.0,
+      "validation": {
+        "games": 4068,
+        "accuracy": 0.647,
+        "brier": 0.2214,
+        "log_loss": 0.6333
+      }
+    },
+    {
+      "k": 64,
+      "half_life_days": 45.0,
+      "l2": 30.0,
+      "validation": {
+        "games": 4068,
+        "accuracy": 0.6465,
+        "brier": 0.2213,
+        "log_loss": 0.6332
+      }
+    },
+    {
+      "k": 64,
+      "half_life_days": 45.0,
+      "l2": 100.0,
+      "validation": {
+        "games": 4068,
+        "accuracy": 0.6482,
+        "brier": 0.2213,
+        "log_loss": 0.6332
+      }
+    },
+    {
+      "k": 64,
+      "half_life_days": 60.0,
+      "l2": 3.0,
+      "validation": {
+        "games": 4068,
+        "accuracy": 0.648,
+        "brier": 0.2215,
+        "log_loss": 0.6336
+      }
+    },
+    {
+      "k": 64,
+      "half_life_days": 60.0,
+      "l2": 10.0,
+      "validation": {
+        "games": 4068,
+        "accuracy": 0.6472,
+        "brier": 0.2214,
+        "log_loss": 0.6334
+      }
+    },
+    {
+      "k": 64,
+      "half_life_days": 60.0,
+      "l2": 30.0,
+      "validation": {
+        "games": 4068,
+        "accuracy": 0.646,
+        "brier": 0.2213,
+        "log_loss": 0.6332
+      }
+    },
+    {
+      "k": 64,
+      "half_life_days": 60.0,
+      "l2": 100.0,
+      "validation": {
+        "games": 4068,
+        "accuracy": 0.6475,
+        "brier": 0.2213,
+        "log_loss": 0.6333
+      }
+    },
+    {
+      "k": 80,
+      "half_life_days": 14.0,
+      "l2": 3.0,
+      "validation": {
+        "games": 4068,
+        "accuracy": 0.6426,
+        "brier": 0.2213,
+        "log_loss": 0.6332
+      }
+    },
+    {
+      "k": 80,
+      "half_life_days": 14.0,
+      "l2": 10.0,
+      "validation": {
+        "games": 4068,
+        "accuracy": 0.6421,
+        "brier": 0.2212,
+        "log_loss": 0.6331
+      }
+    },
+    {
+      "k": 80,
+      "half_life_days": 14.0,
+      "l2": 30.0,
+      "validation": {
+        "games": 4068,
+        "accuracy": 0.6458,
+        "brier": 0.2212,
+        "log_loss": 0.633
+      }
+    },
+    {
+      "k": 80,
+      "half_life_days": 14.0,
+      "l2": 100.0,
+      "validation": {
+        "games": 4068,
+        "accuracy": 0.6477,
+        "brier": 0.2213,
+        "log_loss": 0.6331
+      }
+    },
+    {
+      "k": 80,
+      "half_life_days": 21.0,
+      "l2": 3.0,
+      "validation": {
+        "games": 4068,
+        "accuracy": 0.6431,
+        "brier": 0.2213,
+        "log_loss": 0.6333
+      }
+    },
+    {
+      "k": 80,
+      "half_life_days": 21.0,
+      "l2": 10.0,
+      "validation": {
+        "games": 4068,
+        "accuracy": 0.6433,
+        "brier": 0.2213,
+        "log_loss": 0.6332
+      }
+    },
+    {
+      "k": 80,
+      "half_life_days": 21.0,
+      "l2": 30.0,
+      "validation": {
+        "games": 4068,
+        "accuracy": 0.6468,
+        "brier": 0.2212,
+        "log_loss": 0.6331
+      }
+    },
+    {
+      "k": 80,
+      "half_life_days": 21.0,
+      "l2": 100.0,
+      "validation": {
+        "games": 4068,
+        "accuracy": 0.6477,
+        "brier": 0.2213,
+        "log_loss": 0.6332
+      }
+    },
+    {
+      "k": 80,
+      "half_life_days": 30.0,
+      "l2": 3.0,
+      "validation": {
+        "games": 4068,
+        "accuracy": 0.6453,
+        "brier": 0.2214,
+        "log_loss": 0.6334
+      }
+    },
+    {
+      "k": 80,
+      "half_life_days": 30.0,
+      "l2": 10.0,
+      "validation": {
+        "games": 4068,
+        "accuracy": 0.6455,
+        "brier": 0.2213,
+        "log_loss": 0.6333
+      }
+    },
+    {
+      "k": 80,
+      "half_life_days": 30.0,
+      "l2": 30.0,
+      "validation": {
+        "games": 4068,
+        "accuracy": 0.6455,
+        "brier": 0.2213,
+        "log_loss": 0.6332
+      }
+    },
+    {
+      "k": 80,
+      "half_life_days": 30.0,
+      "l2": 100.0,
+      "validation": {
+        "games": 4068,
+        "accuracy": 0.6477,
+        "brier": 0.2213,
+        "log_loss": 0.6333
+      }
+    },
+    {
+      "k": 80,
+      "half_life_days": 45.0,
+      "l2": 3.0,
+      "validation": {
+        "games": 4068,
+        "accuracy": 0.648,
+        "brier": 0.2215,
+        "log_loss": 0.6336
+      }
+    },
+    {
+      "k": 80,
+      "half_life_days": 45.0,
+      "l2": 10.0,
+      "validation": {
+        "games": 4068,
+        "accuracy": 0.645,
+        "brier": 0.2214,
+        "log_loss": 0.6334
+      }
+    },
+    {
+      "k": 80,
+      "half_life_days": 45.0,
+      "l2": 30.0,
+      "validation": {
+        "games": 4068,
+        "accuracy": 0.6453,
+        "brier": 0.2213,
+        "log_loss": 0.6333
+      }
+    },
+    {
+      "k": 80,
+      "half_life_days": 45.0,
+      "l2": 100.0,
+      "validation": {
+        "games": 4068,
+        "accuracy": 0.6475,
+        "brier": 0.2214,
+        "log_loss": 0.6334
+      }
+    },
+    {
+      "k": 80,
+      "half_life_days": 60.0,
+      "l2": 3.0,
+      "validation": {
+        "games": 4068,
+        "accuracy": 0.6458,
+        "brier": 0.2215,
+        "log_loss": 0.6337
+      }
+    },
+    {
+      "k": 80,
+      "half_life_days": 60.0,
+      "l2": 10.0,
+      "validation": {
+        "games": 4068,
+        "accuracy": 0.6463,
+        "brier": 0.2214,
+        "log_loss": 0.6335
+      }
+    },
+    {
+      "k": 80,
+      "half_life_days": 60.0,
+      "l2": 30.0,
+      "validation": {
+        "games": 4068,
+        "accuracy": 0.6441,
+        "brier": 0.2214,
+        "log_loss": 0.6334
+      }
+    },
+    {
+      "k": 80,
+      "half_life_days": 60.0,
+      "l2": 100.0,
+      "validation": {
+        "games": 4068,
+        "accuracy": 0.6477,
+        "brier": 0.2214,
+        "log_loss": 0.6334
       }
     }
   ]

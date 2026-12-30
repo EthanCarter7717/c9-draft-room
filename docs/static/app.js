@@ -166,6 +166,14 @@ function renderBoard(r) {
   const c = r.win_probability.components;
   $("#wpParts").textContent = `log-odds: Elo/team strength ${c.team_strength_logodds}, side ${c.side_logodds}, draft ${c.draft_logodds} (Elo ${r.our_team} ${c.our_elo} vs ${r.opponent} ${c.opp_elo}).`;
   $("#wpModel").textContent = r.win_probability.note || "";
+  const cx = c;
+  if ($("#contextLine")) {
+    const fw = cx.form_window || 10;
+    $("#contextLine").innerHTML = "<span>Head-to-head <b>" + (cx.h2h_our_wins ?? "–") + "/" + (cx.h2h_games ?? "–") + "</b></span>" +
+      "<span>Last " + fw + " games <b>" + pct(cx.our_recent_form) + "</b> vs <b>" + pct(cx.opp_recent_form) + "</b></span>" +
+      "<span>Pre-draft context <b>" + signed(cx.context_logodds, 2) + "</b> log-odds</span>";
+  }
+  renderIntelligence(r);
   renderRoleState(r);
   const oursTurn = clock && clock.ours;
   if (clock && clock.type === "ban" && oursTurn) {
@@ -173,6 +181,7 @@ function renderBoard(r) {
     table($("#recs"), r.ban_recommendations, [
       { label: "Champion", key: "champion" }, { label: "Why", fmt: (x) => esc(x.reason) },
       { label: "Targeted bans", num: true, fmt: (x) => pct(x.targeted_ban_rate) },
+      { label: "Denial value", num: true, fmt: (x) => deltaSpan(x.denial_value) },
       { label: "", fmt: (x) => `<button data-champ="${esc(x.champion)}" class="use">Use</button>` }]);
   } else if (clock && clock.type === "pick" && oursTurn) {
     const rr = r.role_recommendations || { recommendations: [], open_roles: [] };
@@ -225,6 +234,7 @@ function renderRoleState(r) {
 
 function evidence(x) {
   const parts = [];
+  if (x.model_delta != null) parts.push(`<span class="comp delta ${x.model_delta > 0.0005 ? "up" : x.model_delta < -0.0005 ? "down" : ""}">model ${pp(x.model_delta)}</span>`);
   parts.push(`<span class="comp">comfort ${x.our_picks}/${x.team_games}${x.our_picks ? ` · ${pct(x.our_win_rate)}` : ""}</span>`);
   parts.push(`<span class="comp">meta ${x.meta_picks} picks${x.meta_picks ? ` · ${pct(x.meta_win_rate)}` : ""}</span>`);
   const lane = (x.matchups || []).filter((m) => m.same_role && m.lane_games);
@@ -263,8 +273,10 @@ async function loadModel() {
   const sp = m.split, tm = m.test_metrics;
   $("#modelSummary").textContent = `${m.model_type}. Trained on ${sp.train.games.toLocaleString()} games (${sp.train.from} → ${sp.train.to}); tested out-of-sample on ${sp.test.games.toLocaleString()} games (${sp.test.from} → ${sp.test.to}). Elo K=${m.hyperparameters.elo_k}, L2=${m.hyperparameters.l2}, chosen on validation games ${sp.validation_for_tuning.from} → ${sp.validation_for_tuning.to}.`;
   const base = m.baselines_test.constant_train_blue_win_rate, elo = m.baselines_test.side_plus_elo_only;
+  const v1 = m.baselines_test.v1_model;
   table($("#modelTable"), [
-    { name: "Full model (side + Elo + draft)", ...tm },
+    { name: `${m.model_version || ""} full model (side + Elo + draft + head-to-head + recent form)`.trim(), ...tm },
+    ...(v1 ? [{ name: "Previous v1 model (side + Elo + draft)", ...v1 }] : []),
     { name: "Baseline: side + Elo only", ...elo },
     { name: `Baseline: constant (blue win rate ${pct(base.blue_win_rate)})`, ...base },
     { name: "Training fit (in-sample)", ...m.train_metrics },
@@ -273,7 +285,7 @@ async function loadModel() {
     { label: "Accuracy", num: true, fmt: (x) => pct(x.accuracy) },
     { label: "Brier", num: true, fmt: (x) => x.brier.toFixed(4) },
     { label: "Log-loss", num: true, fmt: (x) => x.log_loss.toFixed(4) }]);
-  const labels = { no_draft_features: "Without draft features", no_matchup_synergy: "Without matchup & synergy", no_team_comfort: "Without team comfort" };
+  const labels = { v1_features_only: "Original v1 features only (same hyper-parameters as v2)", no_draft_features: "Without draft features", no_matchup_synergy: "Without matchup & synergy", no_team_comfort: "Without team comfort", without_head_to_head: "Without head-to-head", without_recent_champ_strength: "Without recent champion strength", without_recent_form: "Without recent form", without_experience: "Without experience" };
   table($("#modelAblation"), Object.entries(m.ablations_test).map(([k, v]) => ({ name: labels[k] || k, ...v })), [
     { label: "Variant", key: "name" }, { label: "Accuracy", num: true, fmt: (x) => pct(x.accuracy) },
     { label: "Brier", num: true, fmt: (x) => x.brier.toFixed(4) }, { label: "Log-loss", num: true, fmt: (x) => x.log_loss.toFixed(4) }]);
@@ -283,6 +295,142 @@ async function loadModel() {
     { label: "Observed blue win rate", num: true, fmt: (x) => pct(x.observed_blue_win_rate) }]);
   table($("#modelWeights"), Object.entries(m.weights).map(([k, v]) => ({ feature: k, weight: v })), [
     { label: "Feature", key: "feature" }, { label: "Weight", num: true, fmt: (x) => x.weight.toFixed(4) }]);
+}
+
+
+// ---------------- v2 draft intelligence ----------------
+const signed = (x, d = 1) => (x == null ? "–" : (x > 0 ? "+" : x < 0 ? "−" : "") + Math.abs(x).toFixed(d));
+const pp = (x) => (x == null ? "–" : signed(x * 100, 1) + " pp");
+const deltaSpan = (x) => '<span class="delta ' + (x > 0.0005 ? "up" : x < -0.0005 ? "down" : "") + '">' + pp(x) + "</span>";
+
+function renderIntelligence(r) {
+  if (!document.querySelector("#trajectory")) return;
+  renderTrajectory(r);
+  renderCompositions(r);
+  renderImpacts(r);
+  renderThreats(r);
+  renderPlanner(r);
+}
+
+function renderTrajectory(r) {
+  const t = r.trajectory;
+  const box = document.querySelector("#trajectory");
+  if (!t) { box.innerHTML = ""; return; }
+  const W = 860, H = 270, L = 46, R = 16, T = 22, B = 44;
+  const xs = (n) => L + (n / 20) * (W - L - R);
+  const probs = t.points.map((p) => p.our_win_probability);
+  const lo = Math.min(0.3, ...probs) - 0.03, hi = Math.max(0.7, ...probs) + 0.03;
+  const ys = (p) => T + ((hi - p) / (hi - lo)) * (H - T - B);
+  const pts = t.points;
+  let svg = '<svg viewBox="0 0 ' + W + " " + H + '" role="img" aria-label="Win probability trajectory" class="traj-svg">';
+  for (let v = 0.1; v < 0.95; v += 0.1) {
+    v = Math.round(v * 10) / 10;
+    if (v < lo || v > hi) continue;
+    svg += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + ys(v) + '" y2="' + ys(v) + '" class="grid ' + (v === 0.5 ? "mid" : "") + '"/>';
+    svg += '<text x="' + (L - 6) + '" y="' + (ys(v) + 4) + '" class="axis" text-anchor="end">' + Math.round(v * 100) + "%</text>";
+  }
+  for (let n = 0; n <= 20; n++) {
+    const x = xs(n);
+    if (n > pts.length - 1) svg += '<line x1="' + x + '" x2="' + x + '" y1="' + T + '" y2="' + (H - B) + '" class="future"/>';
+    if (n % 2 === 0) svg += '<text x="' + x + '" y="' + (H - B + 16) + '" class="axis" text-anchor="middle">' + n + "</text>";
+  }
+  svg += '<text x="' + ((L + W - R) / 2) + '" y="' + (H - 6) + '" class="axis" text-anchor="middle">Draft action (0 = before draft)</text>';
+  const path = pts.map((p, i) => (i ? "L" : "M") + xs(p.n).toFixed(1) + "," + ys(p.our_win_probability).toFixed(1)).join(" ");
+  svg += '<path d="' + path + '" class="traj-line"/>';
+  const tp = t.turning_point;
+  for (const p of pts) {
+    const isTurn = tp && p.n === tp.n;
+    const cls = p.type === "start" ? "start" : p.type === "ban" ? "ban" : p.ours ? "ours" : "theirs";
+    const title = p.type === "start" ? "Before draft: " + pct(p.our_win_probability)
+      : p.n + ". " + p.team + " " + p.type + " " + p.champion + ": " + pct(p.our_win_probability) + " (" + pp(p.delta) + ")";
+    svg += '<circle cx="' + xs(p.n) + '" cy="' + ys(p.our_win_probability) + '" r="' + (isTurn ? 7 : p.type === "ban" ? 3 : 4.5) + '" class="pt ' + cls + (isTurn ? " turn" : "") + '"><title>' + esc(title) + "</title></circle>";
+    if (p.type === "pick") {
+      const up = p.delta >= 0;
+      svg += '<text x="' + xs(p.n) + '" y="' + (ys(p.our_win_probability) + (up ? -11 : 18)) + '" class="lbl ' + (p.ours ? "ours" : "theirs") + '" text-anchor="middle">' + esc(p.champion) + "</text>";
+    }
+  }
+  svg += "</svg>";
+  const legend = '<div class="legend"><span><i class="sw ours"></i>' + esc(r.our_team) + ' pick</span><span><i class="sw theirs"></i>' + esc(r.opponent) + ' pick</span><span><i class="sw ban"></i>ban (model unchanged)</span><span><i class="sw turn"></i>draft turning point</span></div>';
+  box.innerHTML = svg + legend;
+  const tpBox = document.querySelector("#turningPoint");
+  if (tp) {
+    tpBox.innerHTML = "<b>Draft turning point:</b> action " + tp.n + ", " + esc(tp.team) + " picked <b>" + esc(tp.champion) + "</b>, moving " + esc(r.our_team) + "'s win probability by " + deltaSpan(tp.delta) + " (" + esc(tp.direction) + ").";
+  } else {
+    tpBox.innerHTML = '<span class="muted">No picks yet. The turning point appears once picks change the model probability. ' + esc(t.note) + "</span>";
+  }
+}
+
+function compBlock(side, label) {
+  const d = side.damage, c = side.curve, t = side.traits;
+  const total = d.AD + d.AP + d.MIX;
+  const seg = (n, cls, name) => (n ? '<div class="seg ' + cls + '" style="flex:' + n + '" title="' + name + ": " + n + '">' + name + " " + n + "</div>" : "");
+  const dmg = total ? '<div class="stack">' + seg(d.AD, "ad", "AD") + seg(d.MIX, "mix", "Mixed") + seg(d.AP, "ap", "AP") + "</div>" : '<div class="muted small">No picks yet</div>';
+  const maxCurve = Math.max(1, c.early, c.mid, c.late);
+  const curve = ["early", "mid", "late"].map((k) => '<div class="curve-col"><div class="curve-bar"><div style="height:' + Math.round((c[k] / maxCurve) * 100) + '%"></div></div><span>' + k + " · " + c[k] + "</span></div>").join("");
+  const traitChips = Object.entries(t).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1])
+    .map(([k, n]) => '<span class="chip">' + esc(k) + " " + n + "</span>").join("") || '<span class="muted small">–</span>';
+  const champs = side.champions.map((x) => '<span class="chip pick" title="' + esc((x.traits || []).join(", ")) + '">' + esc(x.champion) + (x.damage ? " <small>" + esc(x.damage) + " · " + esc(x.curve) + "</small>" : ' <small class="muted">unclassified</small>') + "</span>").join("");
+  return '<div class="comp-side"><h4>' + esc(label) + ' <span class="muted small">' + esc(side.team) + "</span></h4>" + dmg +
+    '<div class="comp-grid"><div><div class="muted small">Power curve</div><div class="curve">' + curve + '</div></div><div><div class="muted small">Draft traits</div>' + traitChips + "</div></div>" +
+    '<div class="comp-champs">' + champs + "</div>" + side.notes.map((n) => '<div class="note">' + esc(n) + "</div>").join("") + "</div>";
+}
+
+function renderCompositions(r) {
+  const c = r.compositions;
+  if (!c) return;
+  document.querySelector("#compositions").innerHTML = '<div class="comp-wrap">' + compBlock(c.ours, "Our side") + compBlock(c.opponent, "Opponent") + '</div><p class="muted small">' + esc(c.source) + "</p>";
+}
+
+function renderImpacts(r) {
+  const m = r.model_impacts;
+  const el = document.querySelector("#impacts");
+  if (!m || !m.action) {
+    el.innerHTML = '<tr><td class="muted">Draft complete.</td></tr>';
+    document.querySelector("#impactNote").textContent = "";
+    return;
+  }
+  document.querySelector("#impactSub").textContent = m.team + " to " + m.action;
+  if (m.action === "pick") {
+    table(el, m.candidates, [
+      { label: "Champion", key: "champion" },
+      { label: "Change in " + r.our_team + " win prob.", num: true, fmt: (x) => deltaSpan(x.delta_our_win_probability) },
+    ]);
+  } else {
+    table(el, m.candidates, [
+      { label: "Champion", key: "champion" },
+      { label: "Value denied to " + m.denies, num: true, fmt: (x) => deltaSpan(x.denied_value) },
+    ]);
+  }
+  document.querySelector("#impactNote").textContent = m.meaning + " Ranked by model impact only; the recommendations above also weigh comfort, meta, counters and synergy.";
+}
+
+function threatTable(title, rows, sub) {
+  const body = rows.map((x) => '<tr class="' + (x.available ? "" : "gone") + '"><td>' + esc(x.champion) + ' <span class="muted small">' + esc(x.role) + '</span></td><td class="num">' + x.picks + "/" + x.side_games + '</td><td class="num">' + pct(x.win_rate) + '</td><td class="num">' + x.banned_against + "</td><td>" + (x.available ? '<span class="ok">available</span>' : '<span class="muted">gone</span>') + "</td></tr>").join("");
+  return "<div><h4>" + esc(title) + ' <span class="muted small">' + esc(sub) + '</span></h4><table><tr><th>Champion</th><th class="num">Picks</th><th class="num">Win%</th><th class="num">Banned vs</th><th>Now</th></tr>' + (body || '<tr><td colspan="5" class="muted">No data</td></tr>') + "</table></div>";
+}
+
+function renderThreats(r) {
+  const t = r.threat_matrix;
+  if (!t) return;
+  const flex = t.flex_picks.map((x) => '<tr class="' + (x.available ? "" : "gone") + '"><td>' + esc(x.champion) + "</td><td>" + x.roles.map((q) => '<span class="chip">' + esc(q.role) + " " + q.games + "</span>").join("") + '</td><td class="num">' + x.picks + '</td><td class="num">' + pct(x.win_rate) + "</td><td>" + (x.available ? '<span class="ok">available</span>' : '<span class="muted">gone</span>') + "</td></tr>").join("");
+  document.querySelector("#threats").innerHTML = threatTable(t.opponent + " on blue side", t.blue_side, t.side_games.blue + " games")
+    + threatTable(t.opponent + " on red side", t.red_side, t.side_games.red + " games")
+    + '<div><h4>Flex picks <span class="muted small">played in 2+ roles</span></h4><table><tr><th>Champion</th><th>Roles</th><th class="num">Picks</th><th class="num">Win%</th><th>Now</th></tr>' + (flex || '<tr><td colspan="5" class="muted">No multi-role picks in the sample</td></tr>') + "</table></div>";
+}
+
+function renderPlanner(r) {
+  const p = r.fearless_planner;
+  const el = document.querySelector("#planner");
+  if (!p) return;
+  if (!r.fearless) { el.innerHTML = '<span class="muted">Fearless rules are off for this draft.</span>'; return; }
+  const side = (s) => {
+    const rows = s.roles.map((x) => "<tr><td>" + esc(x.role) + '</td><td class="num">' + x.remaining + "/" + x.pool_size + "</td><td>" + x.top_champions.map((c) => '<span class="chip ' + (c.locked ? "locked" : "") + '" title="' + (c.locked ? "locked (used by " + esc(c.used_by || "?") + ")" : "available") + '">' + esc(c.champion) + " " + c.games + "</span>").join("") + '</td><td class="num">' + x.top_locked + "/5</td></tr>").join("");
+    const share = s.remaining_share == null ? "–" : pct(s.remaining_share);
+    return "<div><h4>" + esc(s.team) + ' <span class="pressure ' + esc(s.pressure) + '">' + esc(s.pressure) + ' pool pressure</span></h4><div class="muted small">Champion-role slots still available: ' + s.remaining_slots + "/" + s.pool_slots + " (" + share + ')</div><table><tr><th>Role</th><th class="num">Remaining</th><th>Top 5 pool (games)</th><th class="num">Top locked</th></tr>' + rows + "</table></div>";
+  };
+  const head = p.games_played ? '<p class="muted small">' + p.games_played + " earlier game(s) entered · " + p.locked.length + " champions locked: " + p.locked.map((c) => '<span class="chip locked">' + esc(c) + "</span>").join("") + "</p>"
+    : '<p class="muted small">Game 1 or no earlier games entered: nothing is locked yet. Set the game number and enter earlier picks to see series exhaustion.</p>';
+  el.innerHTML = head + '<div class="grid2">' + side(p.ours) + side(p.opponent) + '</div><p class="muted small">' + esc(p.note) + " Pressure: high if under 60% of pool slots remain, medium under 80%.</p>";
 }
 
 // ---------------- wiring ----------------

@@ -2,7 +2,7 @@
 
 A coaching tool for the **Cloud9 x JetBrains: Sky's The Limit Hackathon 2026**, Category 2 (LoL): Macro Scouting & Draft Management System.
 
-It turns 26,912 professional games (2025-01-11 to 2026-12-19) into pre-match and live draft prep for Cloud9 coaches. It runs offline, uses only the Python standard library, and needs no API keys.
+It turns 26,912 professional games (2025-01-11 to 2026-12-19) into pre-match and live draft prep for Cloud9 coaches. **v2** adds a stronger, still chronologically validated win model and a set of draft-intelligence panels on the Draft board. It runs offline, uses only the Python standard library, and needs no API keys.
 
 **[Try the live demo](https://ethancarter7717.github.io/c9-draft-room/)** in your browser, with no installation.
 
@@ -16,6 +16,20 @@ It turns 26,912 professional games (2025-01-11 to 2026-12-19) into pre-match and
 | **Head-to-head** | Cloud9 vs opponent history with full drafts. |
 | **Model validation** | The out-of-sample test of the win-probability model, next to baselines, ablations, calibration and fitted weights. |
 | **Pre-match report** (`/report`) | A one-click, print-ready **Pre-Match Scouting Report** for Cloud9 vs the opponent: executive summary, priority bans, Fearless games 2-5 pool pressure by role, role-by-role champion pools, opening pick ideas, head-to-head, and model validation. Use *Print / Save as PDF*. |
+
+## What's new in v2
+
+| Addition | What a coach gets |
+|---|---|
+| **Stronger win model** | Four new walk-forward features: head-to-head record between the two teams, recent champion strength (14-day half-life decay), each team's win rate over its last 10 games, and team experience (log of earlier games). On the same 1,353-game holdout, accuracy went from 60.4% to **61.1%**, Brier from 0.2272 to **0.2254**, log-loss from 0.6445 to **0.6407**. |
+| **Draft win-probability trajectory** | An SVG chart of our win probability before the draft and after every action, with pick labels, and the **Draft turning point**: the pick that moved the probability the most. Bans are drawn but do not move the line, because the model is trained on picks; the chart says so. |
+| **Explainable recommendations** | Every pick suggestion shows the model's change in our win probability if that champion is picked next (`model +1.7 pp`), next to the existing comfort, meta, lane-counter and synergy evidence. Ban suggestions show a **denial value**: how much our win probability would drop if the opponent picked that champion. A separate panel ranks the next action's candidates by model impact alone. |
+| **Opponent target-ban & flex-pick threat matrix** | The opponent's signature picks split by blue and red side (picks, win rate, times banned against them), plus multi-role flex picks with their role split. Champions already picked, banned or Fearless-locked are marked as gone. Also added to the printable report. |
+| **Team composition breakdown** | For each side: AD / mixed / AP damage split, early / mid / late power curve, and draft traits (engage, pick, poke, peel, siege, split-push, frontline, scaling, global), with notes such as an all-physical damage profile. These are curated champion tags, labelled as such; the counts are champion counts, not statistics. |
+| **Fearless series planner** | For the earlier games entered on the board: locked champions, and per role how many of each team's champion pool remain, which of its top-5 champions are locked and by whom, and a low / medium / high pool-pressure label. |
+| **PyCharm HTTP Client file** | `api-checks.http` exercises every API endpoint, including the v2 draft response, from inside PyCharm. |
+
+All v2 panels are computed by the Python engine, so they work identically in the local server and in the browser-only GitHub Pages demo.
 
 ## Quickstart
 
@@ -69,6 +83,8 @@ data/win_model.json       fitted logistic-regression weights + validation metric
 scripts/prepare_data.py   GPTilt parquet -> data/games.json.gz
 scripts/train_model.py    walk-forward features, chronological train/validation/test, L2 logistic regression (Newton-Raphson)
 draftscout/roles.py       champion-to-role distributions; infers which roles each side has filled
+draftscout/profiles.py    curated champion tags (damage type, power curve, draft traits) for composition breakdowns
+api-checks.http           PyCharm HTTP Client requests for every API endpoint
 draftscout/model.py       runtime win model: rebuilds walk-forward Elo/champion/matchup/synergy stats, predicts partial drafts
 draftscout/engine.py      scouting, Fearless profiles, head-to-head, draft state, role-aware recommendations, dossier data
 draftscout/report.py      server-rendered printable report HTML with @media print styles
@@ -102,20 +118,30 @@ The live win probability comes from an L2-regularised logistic regression traine
 | team_comfort, comfort_games | each team's history on its picked champions |
 | matchup | historical win rates of blue picks against red picks (all pairs) |
 | synergy | historical win rates of allied pairs, blue minus red |
+| head_to_head | blue win rate in earlier meetings of the two teams, shrunk toward 50% (0 if they never met) |
+| recent_champ_strength | champion win rates with a 14-day half-life decay, blue picks minus red picks |
+| recent_form | blue team's win rate over its last 10 games minus red's |
+| experience | log(1 + earlier games played) of blue minus red |
 
 Partial drafts are handled naturally because the draft features are sums over the picks made so far.
 
-**Chronological split.** Hyper-parameters (Elo K, L2) were chosen by validation log-loss on 2026-07-01 to 2026-09-30, with the fit using only earlier games. The final model was trained on **25,559 games from 2025-01-11 to 2026-09-30** and evaluated out-of-sample on **1,353 games from 2026-10-01 to 2026-12-19**.
+**Chronological split.** Hyper-parameters (Elo K, L2, and in v2 the decay half-life) were chosen by validation log-loss on 2026-07-01 to 2026-09-30, with the fit using only earlier games. The final model was trained on **25,559 games from 2025-01-11 to 2026-09-30** and evaluated out-of-sample on **1,353 games from 2026-10-01 to 2026-12-19**.
 
-| Evaluated on the test period | Accuracy | Brier | Log-loss |
+| Evaluated on the test period (1,353 games, 2026-10-01 to 2026-12-19) | Accuracy | Brier | Log-loss |
 |---|---|---|---|
-| **Full model (side + Elo + draft)** | **60.4%** | **0.2272** | **0.6445** |
-| Baseline: side + Elo only | 59.8% | 0.2301 | 0.6508 |
+| **v2 full model (side + Elo + draft + head-to-head + recent strength/form + experience)** | **61.1%** | **0.2254** | **0.6407** |
+| Previous v1 model (side + Elo + draft) | 60.4% | 0.2272 | 0.6445 |
+| Baseline: side + Elo only | 59.8% | 0.2301 | 0.6507 |
 | Baseline: constant (train blue win rate 52.9%) | 54.9% | 0.2480 | 0.6891 |
-| Ablation: without matchup and synergy | 60.6% | 0.2273 | 0.6446 |
-| Ablation: without team comfort | 61.0% | 0.2284 | 0.6472 |
+| Ablation: v1 features only, v2 hyper-parameters | 60.4% | 0.2272 | 0.6446 |
+| Ablation: without head-to-head | 60.8% | 0.2268 | 0.6437 |
+| Ablation: without recent champion strength | 61.1% | 0.2256 | 0.6411 |
+| Ablation: without recent form | 60.6% | 0.2250 | 0.6400 |
+| Ablation: without experience | 60.3% | 0.2259 | 0.6417 |
+| Ablation: without matchup and synergy | 60.5% | 0.2255 | 0.6411 |
+| Ablation: without team comfort | 60.8% | 0.2259 | 0.6418 |
 
-Lower Brier and log-loss are better. The draft features improve probability quality over Elo alone. Within the draft features, team comfort carries most of the gain, and matchup/synergy add little on this test period. Accuracy is modest because pro game outcomes are noisy. Treat the number as a guide for draft discussion, not a prediction guarantee. Calibration on the test period is shown in the Model validation tab.
+Lower Brier and log-loss are better. The draft features improve probability quality over Elo alone. The v2 context features, especially head-to-head, improve Brier and log-loss further. The ablations are reported as measured: on this holdout, dropping recent form leaves log-loss slightly lower (0.6400 vs 0.6407) while accuracy drops; recent form was kept because the feature set and hyper-parameters were chosen only by validation log-loss on 2026-07-01 to 2026-09-30, never on the test period. Accuracy is modest because pro game outcomes are noisy. Treat the number as a guide for draft discussion, not a prediction guarantee. Calibration on the test period is shown in the Model validation tab.
 
 Note: Elo is computed across all leagues in the dataset, including regional and academy leagues, so ratings are not directly comparable across regions. The UI shows both teams' Elo next to the probability.
 
@@ -132,6 +158,7 @@ How it was used:
   - `Train Win Model`: `python3 scripts/train_model.py`
 
   The **All Tests** configuration was run from the PyCharm IDE and finished with `Ran 28 tests ... OK` (see `screenshots/pycharm_tests.png`; `screenshots/pycharm_project.png` shows the project open in PyCharm).
+- **HTTP Client.** `api-checks.http` is a PyCharm HTTP Client file with requests for every endpoint (`/api/meta`, `/api/scout`, `/api/insights`, `/api/h2h`, `/api/model`, `/api/report`, and `POST /api/draft` for a mid-draft state and a Fearless game 3). Open it in PyCharm and click the run icon next to a request while the server is running.
 - **Headless code inspection** with PyCharm's bundled `bin/inspect.sh`, using the Project Default profile:
 
   ```bash
