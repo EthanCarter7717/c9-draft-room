@@ -4,6 +4,8 @@ A coaching tool for the **Cloud9 x JetBrains: Sky's The Limit Hackathon 2026**, 
 
 It turns 26,912 professional games (2025-01-11 to 2026-12-19) into pre-match and live draft prep for Cloud9 coaches. It runs offline, uses only the Python standard library, and needs no API keys.
 
+**[Try the live demo](https://ethancarter7717.github.io/c9-draft-room/)** in your browser, with no installation.
+
 ## What it does
 
 | View | Answers |
