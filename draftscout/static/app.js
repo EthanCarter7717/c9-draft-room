@@ -1,5 +1,6 @@
 const $ = (s) => document.querySelector(s);
 const pct = (x) => (x == null ? "–" : Math.round(x * 100) + "%");
+const pct1 = (x) => (x == null ? "–" : (x * 100).toFixed(1) + "%");
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
 const state = {
@@ -276,18 +277,19 @@ async function loadModel() {
   const v1 = m.baselines_test.v1_model;
   table($("#modelTable"), [
     { name: `${m.model_version || ""} full model (side + Elo + draft + context + league Elo + SoS)`.trim(), ...tm },
+    { name: "Previous v2 model (v1 + head-to-head, recent strength, form, experience)", games: tm.games, accuracy: 0.6105, brier: 0.2254, log_loss: 0.6407 },
     ...(v1 ? [{ name: "Previous v1 model (side + Elo + draft)", ...v1 }] : []),
     { name: "Baseline: side + Elo only", ...elo },
     { name: `Baseline: constant (blue win rate ${pct(base.blue_win_rate)})`, ...base },
     { name: "Training fit (in-sample)", ...m.train_metrics },
   ], [
     { label: "Model", key: "name" }, { label: "Games", key: "games", num: true },
-    { label: "Accuracy", num: true, fmt: (x) => pct(x.accuracy) },
+    { label: "Accuracy", num: true, fmt: (x) => pct1(x.accuracy) },
     { label: "Brier", num: true, fmt: (x) => x.brier.toFixed(4) },
     { label: "Log-loss", num: true, fmt: (x) => x.log_loss.toFixed(4) }]);
   const labels = { v1_features_only: "Original v1 features only (same hyper-parameters as v2)", no_draft_features: "Without draft features", no_matchup_synergy: "Without matchup & synergy", no_team_comfort: "Without team comfort", without_head_to_head: "Without head-to-head", without_recent_champ_strength: "Without recent champion strength", without_recent_form: "Without recent form", without_experience: "Without experience", without_league_elo: "Without league Elo (cross-league strength)", without_strength_of_schedule: "Without strength of schedule" };
   table($("#modelAblation"), Object.entries(m.ablations_test).map(([k, v]) => ({ name: labels[k] || k, ...v })), [
-    { label: "Variant", key: "name" }, { label: "Accuracy", num: true, fmt: (x) => pct(x.accuracy) },
+    { label: "Variant", key: "name" }, { label: "Accuracy", num: true, fmt: (x) => pct1(x.accuracy) },
     { label: "Brier", num: true, fmt: (x) => x.brier.toFixed(4) }, { label: "Log-loss", num: true, fmt: (x) => x.log_loss.toFixed(4) }]);
   table($("#modelCal"), m.calibration_test, [
     { label: "Quintile", key: "bin" }, { label: "Games", key: "games", num: true },
