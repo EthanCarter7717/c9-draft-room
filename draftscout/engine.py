@@ -74,6 +74,7 @@ class Game:
     picks: dict = field(default_factory=dict)  # team -> [5 champs role ordered]
     bans: dict = field(default_factory=dict)   # team -> [champs]
     side: dict = field(default_factory=dict)   # team -> "blue"/"red"
+    region: str | None = None
 
     def opponent_of(self, team: str) -> str:
         return self.red if team == self.blue else self.blue
@@ -99,7 +100,7 @@ class DraftScout:
         for g in payload["games"]:
             game = Game(
                 game_id=g["game_id"], match_id=g["match_id"], tournament=g["tournament"],
-                league=g.get("league"), game_number=g["game_number"], best_of=g.get("best_of"),
+                league=g.get("league"), region=g.get("region"), game_number=g["game_number"], best_of=g.get("best_of"),
                 date=g["date"], patch=g.get("patch"), blue=g["blue"], red=g["red"], winner=g.get("winner"),
                 picks={g["blue"]: g["picks_blue"], g["red"]: g["picks_red"]},
                 bans={g["blue"]: g["bans_blue"], g["red"]: g["bans_red"]},

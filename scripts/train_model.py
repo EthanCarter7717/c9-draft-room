@@ -15,6 +15,8 @@ use information available before each game (walk-forward statistics):
   recent_champ_strength  champion win rates with a 14-day half-life decay, blue picks minus red picks
   recent_form      blue win rate over its last 10 games minus red's (0.5 before any game)
   experience       log(1 + earlier games) of blue minus red
+  league_elo       logit of cross-league Elo expectancy between teams' primary domestic leagues
+  strength_of_schedule  difference in average prior opponent Elo (in 100s, shrunk to 1500)
 
 Split: train on games before %(cut)s, test out-of-sample on games from %(cut)s onward.
 Hyper-parameters (K, L2) are chosen on a validation slice inside the training period
@@ -43,12 +45,14 @@ DATA = ROOT / "data" / "games.json.gz"
 CUT = "2026-10-01"
 VAL = "2026-07-01"
 FEATURES = ["bias", "elo", "champ_strength", "team_comfort", "comfort_games", "matchup", "synergy",
-            "head_to_head", "recent_champ_strength", "recent_form", "experience"]
+            "head_to_head", "recent_champ_strength", "recent_form", "experience",
+            "league_elo", "strength_of_schedule"]
 V1_FEATURES = FEATURES[:7]
 K_GRID = [32, 48, 64, 80]
 L2_GRID = [3.0, 10.0, 30.0, 100.0]
 HALF_LIFE_GRID = [14.0, 21.0, 30.0, 45.0, 60.0]
 FORM_WINDOW = 10
+LEAGUE_K = 24.0
 
 
 def logit(p: float) -> float:
@@ -75,6 +79,10 @@ class FeatureState:
         self.form: dict[str, deque] = defaultdict(lambda: deque(maxlen=FORM_WINDOW))
         self.h2h: dict[tuple, list] = defaultdict(lambda: [0.0, 0.0])  # (a, b) -> [a wins, games]
         self.team_games: dict[str, int] = defaultdict(int)
+        self.league_elo: dict[str, float] = defaultdict(lambda: 1500.0)
+        self.team_league_counts: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
+        self.opp_elo_sum: dict[str, float] = defaultdict(float)
+        self.opp_elo_cnt: dict[str, int] = defaultdict(int)
         self.elo: dict[str, float] = defaultdict(lambda: 1500.0)
         self.cp: dict[str, float] = defaultdict(float)
         self.cw: dict[str, float] = defaultdict(float)
@@ -136,6 +144,21 @@ class FeatureState:
         f = self.form[team]
         return sum(f) / len(f) if f else 0.5
 
+    def primary_league(self, team: str) -> str | None:
+        counts = self.team_league_counts.get(team)
+        return max(counts.items(), key=lambda kv: kv[1])[0] if counts else None
+
+    def league_elo_expect(self, blue: str, red: str) -> tuple[float, str | None, str | None]:
+        blg, rlg = self.primary_league(blue), self.primary_league(red)
+        if blg and rlg and blg != rlg:
+            return 1 / (1 + 10 ** ((self.league_elo[rlg] - self.league_elo[blg]) / 400)), blg, rlg
+        return 0.5, blg, rlg
+
+    def sos_diff(self, blue: str, red: str) -> float:
+        b = (self.opp_elo_sum[blue] + 1500.0 * 5.0) / (self.opp_elo_cnt[blue] + 5.0)
+        r = (self.opp_elo_sum[red] + 1500.0 * 5.0) / (self.opp_elo_cnt[red] + 5.0)
+        return (b - r) / 100.0
+
     def features(self, blue: str, red: str, pb: list[str], pr: list[str]) -> list[float]:
         cb = [self.team_comfort(blue, c) for c in pb]
         cr = [self.team_comfort(red, c) for c in pr]
@@ -151,10 +174,25 @@ class FeatureState:
             sum(self.recent_champ_wr(c) - 0.5 for c in pb) - sum(self.recent_champ_wr(c) - 0.5 for c in pr),
             self.recent_form(blue) - self.recent_form(red),
             math.log1p(self.team_games[blue]) - math.log1p(self.team_games[red]),
+            logit(self.league_elo_expect(blue, red)[0]),
+            self.sos_diff(blue, red),
         ]
 
-    def update(self, blue: str, red: str, pb: list[str], pr: list[str], blue_won: bool) -> None:
+    def update(self, blue: str, red: str, pb: list[str], pr: list[str], blue_won: bool,
+               league: str | None = None, region: str | None = None) -> None:
         y = 1.0 if blue_won else 0.0
+        eb_before, er_before = self.elo[blue], self.elo[red]
+        self.opp_elo_sum[blue] += er_before
+        self.opp_elo_cnt[blue] += 1
+        self.opp_elo_sum[red] += eb_before
+        self.opp_elo_cnt[red] += 1
+        le_p, blg, rlg = self.league_elo_expect(blue, red)
+        if blg and rlg and blg != rlg:
+            self.league_elo[blg] += LEAGUE_K * (y - le_p)
+            self.league_elo[rlg] -= LEAGUE_K * (y - le_p)
+        if league and region != "International":
+            self.team_league_counts[blue][league] += 1
+            self.team_league_counts[red][league] += 1
         self.form[blue].append(y)
         self.form[red].append(1.0 - y)
         self.h2h[(blue, red)][0] += y
@@ -203,7 +241,7 @@ def build(games, k, half_life=14.0):
         X.append(st.features(g["blue"], g["red"], pb, pr))
         Y.append(1.0 if won else 0.0)
         D.append(g["date"])
-        st.update(g["blue"], g["red"], pb, pr, won)
+        st.update(g["blue"], g["red"], pb, pr, won, g.get("league"), g.get("region"))
     return X, Y, D, st
 
 
@@ -338,12 +376,14 @@ def main() -> None:
     variants = {
         "v1_features_only": list(range(7)),
         "no_draft_features": [0, 1],
-        "no_matchup_synergy": [0, 1, 2, 3, 4, 7, 8, 9, 10],
-        "no_team_comfort": [0, 1, 2, 5, 6, 7, 8, 9, 10],
+        "no_matchup_synergy": [c for c in all_cols if c not in (5, 6)],
+        "no_team_comfort": [c for c in all_cols if c not in (3, 4)],
         "without_head_to_head": [c for c in all_cols if c != 7],
         "without_recent_champ_strength": [c for c in all_cols if c != 8],
         "without_recent_form": [c for c in all_cols if c != 9],
         "without_experience": [c for c in all_cols if c != 10],
+        "without_league_elo": [c for c in all_cols if c != 11],
+        "without_strength_of_schedule": [c for c in all_cols if c != 12],
     }
     for name, cols in variants.items():
         wa = fit(Xtr, Ytr, l2, cols)
@@ -353,7 +393,7 @@ def main() -> None:
     test_dates = [D[i] for i in te]
     report = {
         "model_type": "L2-regularised logistic regression (pure Python, Newton-Raphson)",
-        "model_version": "v2",
+        "model_version": "v2.1",
         "target": "blue side wins",
         "features": FEATURES,
         "split": {
@@ -361,7 +401,7 @@ def main() -> None:
             "test": {"from": min(test_dates), "to": max(test_dates), "games": len(te)},
             "validation_for_tuning": {"from": VAL, "to": "2026-09-30"},
         },
-        "hyperparameters": {"elo_k": k, "l2": l2, "half_life_days": hl, "form_window": FORM_WINDOW,
+        "hyperparameters": {"elo_k": k, "l2": l2, "half_life_days": hl, "form_window": FORM_WINDOW, "league_k": LEAGUE_K,
                             "selected_by": "lowest validation log-loss"},
         "weights": {f: round(v, 6) for f, v in zip(FEATURES, w)},
         "train_metrics": model_train,

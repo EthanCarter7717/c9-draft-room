@@ -21,7 +21,7 @@ It turns 26,912 professional games (2025-01-11 to 2026-12-19) into pre-match and
 
 | Addition | What a coach gets |
 |---|---|
-| **Stronger win model** | Four new walk-forward features: head-to-head record between the two teams, recent champion strength (14-day half-life decay), each team's win rate over its last 10 games, and team experience (log of earlier games). On the same 1,353-game holdout, accuracy went from 60.4% to **61.1%**, Brier from 0.2272 to **0.2254**, log-loss from 0.6445 to **0.6407**. |
+| **Stronger win model (v2.1)** | Six new walk-forward features over v1: head-to-head record, recent champion strength (14-day half-life decay), 10-game recent form, team experience, **cross-league Elo** (domestic league strength updated on cross-league matches), and **strength of schedule** (average prior opponent Elo). On the same 1,353-game holdout, accuracy jumped from 60.4% to **62.2%**, Brier from 0.2272 to **0.2218**, log-loss from 0.6445 to **0.6321**. |
 | **Draft win-probability trajectory** | An SVG chart of our win probability before the draft and after every action, with pick labels, and the **Draft turning point**: the pick that moved the probability the most. Bans are drawn but do not move the line, because the model is trained on picks; the chart says so. |
 | **Explainable recommendations** | Every pick suggestion shows the model's change in our win probability if that champion is picked next (`model +1.7 pp`), next to the existing comfort, meta, lane-counter and synergy evidence. Ban suggestions show a **denial value**: how much our win probability would drop if the opponent picked that champion. A separate panel ranks the next action's candidates by model impact alone. |
 | **Opponent target-ban & flex-pick threat matrix** | The opponent's signature picks split by blue and red side (picks, win rate, times banned against them), plus multi-role flex picks with their role split. Champions already picked, banned or Fearless-locked are marked as gone. Also added to the printable report. |
@@ -129,19 +129,20 @@ Partial drafts are handled naturally because the draft features are sums over th
 
 | Evaluated on the test period (1,353 games, 2026-10-01 to 2026-12-19) | Accuracy | Brier | Log-loss |
 |---|---|---|---|
-| **v2 full model (side + Elo + draft + head-to-head + recent strength/form + experience)** | **61.1%** | **0.2254** | **0.6407** |
+| **v2.1 full model (side + Elo + draft + context + league Elo + SoS)** | **62.2%** | **0.2218** | **0.6321** |
 | Previous v1 model (side + Elo + draft) | 60.4% | 0.2272 | 0.6445 |
 | Baseline: side + Elo only | 59.8% | 0.2301 | 0.6507 |
 | Baseline: constant (train blue win rate 52.9%) | 54.9% | 0.2480 | 0.6891 |
-| Ablation: v1 features only, v2 hyper-parameters | 60.4% | 0.2272 | 0.6446 |
+| Ablation: without league Elo (cross-league strength) | 61.9% | 0.2253 | 0.6402 |
+| Ablation: v1 features only, v2.1 hyper-parameters | 60.3% | 0.2272 | 0.6445 |
 | Ablation: without head-to-head | 60.8% | 0.2268 | 0.6437 |
-| Ablation: without recent champion strength | 61.1% | 0.2256 | 0.6411 |
+| Ablation: without recent champion strength | 62.5% | 0.2220 | 0.6324 |
 | Ablation: without recent form | 60.6% | 0.2250 | 0.6400 |
 | Ablation: without experience | 60.3% | 0.2259 | 0.6417 |
-| Ablation: without matchup and synergy | 60.5% | 0.2255 | 0.6411 |
+| Ablation: without matchup and synergy | 61.4% | 0.2223 | 0.6330 |
 | Ablation: without team comfort | 60.8% | 0.2259 | 0.6418 |
 
-Lower Brier and log-loss are better. The draft features improve probability quality over Elo alone. The v2 context features, especially head-to-head, improve Brier and log-loss further. The ablations are reported as measured: on this holdout, dropping recent form leaves log-loss slightly lower (0.6400 vs 0.6407) while accuracy drops; recent form was kept because the feature set and hyper-parameters were chosen only by validation log-loss on 2026-07-01 to 2026-09-30, never on the test period. Accuracy is modest because pro game outcomes are noisy. Treat the number as a guide for draft discussion, not a prediction guarantee. Calibration on the test period is shown in the Model validation tab.
+Lower Brier and log-loss are better. The draft features improve probability quality over Elo alone. The v2/v2.1 context features — especially cross-league Elo (which calibrates regional Elo pools during international events) and head-to-head — cut test log-loss from 0.6445 to **0.6321** and raise accuracy from 60.4% to **62.2%**. All features and hyper-parameters were chosen strictly by validation log-loss on 2026-07-01 to 2026-09-30, never on the test period. Accuracy is modest because pro game outcomes are noisy. Treat the number as a guide for draft discussion, not a prediction guarantee. Calibration on the test period is shown in the Model validation tab.
 
 Note: Elo is computed across all leagues in the dataset, including regional and academy leagues, so ratings are not directly comparable across regions. The UI shows both teams' Elo next to the probability.
 

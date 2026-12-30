@@ -6,13 +6,13 @@
 
 ## What's new in v2
 
-- **Stronger win model, same honest validation.** Added walk-forward head-to-head, recent champion strength (14-day half-life), recent 10-game form and team experience. On the same 1,353 unseen games (2026-10-01 to 2026-12-19): accuracy **61.1%** (was 60.4%), Brier **0.2254** (was 0.2272), log-loss **0.6407** (was 0.6445). Hyper-parameters and features were selected on the validation window only.
+- **Stronger win model (v2.1), same honest validation.** Added walk-forward head-to-head, recent champion strength (14-day half-life), 10-game recent form, team experience, **cross-league Elo**, and **strength of schedule**. On the same 1,353 unseen games (2026-10-01 to 2026-12-19): accuracy **62.2%** (was 60.4%), Brier **0.2218** (was 0.2272), log-loss **0.6321** (was 0.6445). Hyper-parameters and features were selected strictly on the Jul–Sep validation window only.
 - **Draft win-probability trajectory** with the **Draft turning point**, the pick that moved the probability most.
 - **Explainable recommendations:** each pick suggestion shows the model's change in our win probability; ban suggestions show a denial value.
 - **Opponent target-ban & flex-pick threat matrix**, split by blue and red side, also in the printable report.
 - **Team composition breakdown:** damage mix, power curve and draft traits from curated champion tags.
 - **Fearless series planner:** champion exhaustion and pool pressure by role for games 2-5.
-- **49 automated tests** (was 30), and a PyCharm HTTP Client file `api-checks.http`.
+- **50 automated tests** (was 30), and a PyCharm HTTP Client file `api-checks.http`.
 
 ## Inspiration
 
@@ -40,7 +40,7 @@ Chronological split: hyper-parameters were selected on a validation window insid
 
 | Test period | Accuracy | Brier | Log-loss |
 |---|---|---|---|
-| **v2 full model** | **61.1%** | **0.2254** | **0.6407** |
+| **v2.1 full model** | **62.2%** | **0.2218** | **0.6321** |
 | Previous v1 model | 60.4% | 0.2272 | 0.6445 |
 | Side + Elo only | 59.8% | 0.2301 | 0.6507 |
 | Constant baseline | 54.9% | 0.2480 | 0.6891 |
@@ -58,7 +58,7 @@ We report these numbers as measured. Draft features improve probability quality 
 - Role-aware recommendations with visible evidence.
 - A real out-of-sample validation, shown in the UI.
 - A printable coach dossier.
-- 49 passing automated tests.
+- 50 passing automated tests.
 
 ## What's next
 

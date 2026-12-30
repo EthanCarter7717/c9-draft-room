@@ -1,6 +1,6 @@
 {
   "model_type": "L2-regularised logistic regression (pure Python, Newton-Raphson)",
-  "model_version": "v2",
+  "model_version": "v2.1",
   "target": "blue side wins",
   "features": [
     "bias",
@@ -13,7 +13,9 @@
     "head_to_head",
     "recent_champ_strength",
     "recent_form",
-    "experience"
+    "experience",
+    "league_elo",
+    "strength_of_schedule"
   ],
   "split": {
     "train": {
@@ -33,35 +35,38 @@
   },
   "hyperparameters": {
     "elo_k": 64,
-    "l2": 30.0,
+    "l2": 100.0,
     "half_life_days": 14.0,
     "form_window": 10,
+    "league_k": 24.0,
     "selected_by": "lowest validation log-loss"
   },
   "weights": {
-    "bias": 0.109554,
-    "elo": 0.442497,
-    "champ_strength": 0.139254,
-    "team_comfort": 0.124028,
-    "comfort_games": -0.001333,
-    "matchup": 0.200107,
-    "synergy": 0.243533,
-    "head_to_head": 0.768138,
-    "recent_champ_strength": 0.436168,
-    "recent_form": 0.467815,
-    "experience": 0.116766
+    "bias": 0.1073,
+    "elo": 0.417791,
+    "champ_strength": 0.113354,
+    "team_comfort": 0.165002,
+    "comfort_games": -0.009287,
+    "matchup": 0.212657,
+    "synergy": 0.231927,
+    "head_to_head": 0.461333,
+    "recent_champ_strength": 0.290318,
+    "recent_form": 0.461507,
+    "experience": 0.107421,
+    "league_elo": 0.480084,
+    "strength_of_schedule": 0.132135
   },
   "train_metrics": {
     "games": 25559,
-    "accuracy": 0.636,
-    "brier": 0.2225,
-    "log_loss": 0.6355
+    "accuracy": 0.6377,
+    "brier": 0.2214,
+    "log_loss": 0.633
   },
   "test_metrics": {
     "games": 1353,
-    "accuracy": 0.6105,
-    "brier": 0.2254,
-    "log_loss": 0.6407
+    "accuracy": 0.6223,
+    "brier": 0.2218,
+    "log_loss": 0.6321
   },
   "baselines_test": {
     "constant_train_blue_win_rate": {
@@ -74,8 +79,8 @@
     "side_plus_elo_only": {
       "games": 1353,
       "accuracy": 0.5979,
-      "brier": 0.2301,
-      "log_loss": 0.6507
+      "brier": 0.23,
+      "log_loss": 0.6506
     },
     "v1_model": {
       "elo_k": 64,
@@ -89,83 +94,95 @@
   "ablations_test": {
     "v1_features_only": {
       "games": 1353,
-      "accuracy": 0.6038,
+      "accuracy": 0.6031,
       "brier": 0.2272,
-      "log_loss": 0.6446
+      "log_loss": 0.6445
     },
     "no_draft_features": {
       "games": 1353,
       "accuracy": 0.5979,
-      "brier": 0.2301,
-      "log_loss": 0.6507
+      "brier": 0.23,
+      "log_loss": 0.6506
     },
     "no_matchup_synergy": {
       "games": 1353,
-      "accuracy": 0.6053,
-      "brier": 0.2255,
-      "log_loss": 0.6411
+      "accuracy": 0.6135,
+      "brier": 0.2223,
+      "log_loss": 0.633
     },
     "no_team_comfort": {
       "games": 1353,
-      "accuracy": 0.6075,
-      "brier": 0.2259,
-      "log_loss": 0.6418
+      "accuracy": 0.6157,
+      "brier": 0.2227,
+      "log_loss": 0.6343
     },
     "without_head_to_head": {
       "games": 1353,
-      "accuracy": 0.6075,
-      "brier": 0.2268,
-      "log_loss": 0.6437
+      "accuracy": 0.6149,
+      "brier": 0.2226,
+      "log_loss": 0.6339
     },
     "without_recent_champ_strength": {
       "games": 1353,
-      "accuracy": 0.6112,
-      "brier": 0.2256,
-      "log_loss": 0.6411
+      "accuracy": 0.6253,
+      "brier": 0.222,
+      "log_loss": 0.6324
     },
     "without_recent_form": {
       "games": 1353,
-      "accuracy": 0.6061,
-      "brier": 0.225,
-      "log_loss": 0.64
+      "accuracy": 0.6135,
+      "brier": 0.2217,
+      "log_loss": 0.6319
     },
     "without_experience": {
       "games": 1353,
-      "accuracy": 0.6031,
-      "brier": 0.2259,
-      "log_loss": 0.6417
+      "accuracy": 0.6157,
+      "brier": 0.2223,
+      "log_loss": 0.633
+    },
+    "without_league_elo": {
+      "games": 1353,
+      "accuracy": 0.6194,
+      "brier": 0.2253,
+      "log_loss": 0.6402
+    },
+    "without_strength_of_schedule": {
+      "games": 1353,
+      "accuracy": 0.6186,
+      "brier": 0.2218,
+      "log_loss": 0.6322
     }
   },
   "calibration_test": [
     {
       "bin": 1,
       "games": 270,
-      "mean_predicted": 0.3231,
-      "observed_blue_win_rate": 0.337
+      "mean_predicted": 0.3199,
+      "observed_blue_win_rate": 0.3259
     },
     {
       "bin": 2,
       "games": 271,
-      "mean_predicted": 0.47,
-      "observed_blue_win_rate": 0.5018
+      "mean_predicted": 0.4676,
+      "observed_blue_win_rate": 0.4871
     },
     {
       "bin": 3,
       "games": 270,
-      "mean_predicted": 0.5517,
-      "observed_blue_win_rate": 0.5185
+      "mean_predicted": 0.5509,
+      "observed_blue_win_rate": 0.537
     },
     {
       "bin": 4,
       "games": 271,
-      "mean_predicted": 0.6387,
-      "observed_blue_win_rate": 0.6199
+      "mean_predicted": 0.6419,
+      "observed_blue_win_rate": 0.6052
     },
     {
       "bin": 5,
       "games": 271,
-      "mean_predicted": 0.7703,
-      "observed_blue_win_rate": 0.7675
+      "mean_predicted": 0.7787,
+      "observed_blue_win_rate": 0.7897
     }
   ],
   "elo_start": 1500.0

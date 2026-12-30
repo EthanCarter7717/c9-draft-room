@@ -55,11 +55,16 @@ class WinModel:
         self.form: dict[str, deque] = defaultdict(lambda: deque(maxlen=int(hp.get("form_window", 10))))
         self.h2h: dict[tuple, list] = defaultdict(lambda: [0.0, 0.0])
         self.team_games: dict[str, int] = defaultdict(int)
+        self.league_k = float(hp.get("league_k", 24.0))
+        self.league_elo: dict[str, float] = defaultdict(lambda: 1500.0)
+        self.team_league_counts: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
+        self.opp_elo_sum: dict[str, float] = defaultdict(float)
+        self.opp_elo_cnt: dict[str, int] = defaultdict(int)
         ordered = sorted((g for g in games if g.winner in (g.blue, g.red)),
                          key=lambda g: (g.date, g.match_id or "", g.game_number))
         for g in ordered:
             self.advance_day(g.date)
-            self._update(g.blue, g.red, g.picks[g.blue], g.picks[g.red], g.winner == g.blue)
+            self._update(g.blue, g.red, g.picks[g.blue], g.picks[g.red], g.winner == g.blue, g.league, getattr(g, "region", None))
 
     # --- statistics (identical definitions to scripts/train_model.py) ---
     def champ_wr(self, c: str) -> float:
@@ -113,8 +118,35 @@ class WinModel:
         f = self.form[team]
         return (sum(f) / len(f) if f else 0.5), len(f)
 
-    def _update(self, blue, red, pb, pr, blue_won) -> None:
+    def primary_league(self, team: str) -> str | None:
+        counts = self.team_league_counts.get(team)
+        return max(counts.items(), key=lambda kv: kv[1])[0] if counts else None
+
+    def league_elo_expect(self, blue: str, red: str) -> tuple[float, str | None, str | None]:
+        blg, rlg = self.primary_league(blue), self.primary_league(red)
+        if blg and rlg and blg != rlg:
+            return 1 / (1 + 10 ** ((self.league_elo[rlg] - self.league_elo[blg]) / 400)), blg, rlg
+        return 0.5, blg, rlg
+
+    def sos_diff(self, blue: str, red: str) -> float:
+        b = (self.opp_elo_sum[blue] + 1500.0 * 5.0) / (self.opp_elo_cnt[blue] + 5.0)
+        r = (self.opp_elo_sum[red] + 1500.0 * 5.0) / (self.opp_elo_cnt[red] + 5.0)
+        return (b - r) / 100.0
+
+    def _update(self, blue, red, pb, pr, blue_won, league: str | None = None, region: str | None = None) -> None:
         y = 1.0 if blue_won else 0.0
+        eb_before, er_before = self.elo[blue], self.elo[red]
+        self.opp_elo_sum[blue] += er_before
+        self.opp_elo_cnt[blue] += 1
+        self.opp_elo_sum[red] += eb_before
+        self.opp_elo_cnt[red] += 1
+        le_p, blg, rlg = self.league_elo_expect(blue, red)
+        if blg and rlg and blg != rlg:
+            self.league_elo[blg] += self.league_k * (y - le_p)
+            self.league_elo[rlg] -= self.league_k * (y - le_p)
+        if league and region != "International":
+            self.team_league_counts[blue][league] += 1
+            self.team_league_counts[red][league] += 1
         self.form[blue].append(y)
         self.form[red].append(1.0 - y)
         self.h2h[(blue, red)][0] += y
@@ -161,6 +193,8 @@ class WinModel:
             sum(self.recent_champ_wr(c) - 0.5 for c in pb) - sum(self.recent_champ_wr(c) - 0.5 for c in pr),
             self.recent_form(blue)[0] - self.recent_form(red)[0],
             math.log1p(self.team_games[blue]) - math.log1p(self.team_games[red]),
+            logit(self.league_elo_expect(blue, red)[0]),
+            self.sos_diff(blue, red),
         ]
 
     def predict_blue(self, blue: str, red: str, pb: list[str], pr: list[str]) -> tuple[float, list[float]]:
@@ -183,7 +217,7 @@ class WinModel:
         parts = {f: round(sign * c, 4) for f, c in zip(self.features, contrib)}
         draft_keys = ["champ_strength", "team_comfort", "comfort_games", "matchup", "synergy",
                       "recent_champ_strength"]
-        context_keys = ["head_to_head", "recent_form", "experience"]
+        context_keys = ["head_to_head", "recent_form", "experience", "league_elo", "strength_of_schedule"]
         elo_our = self.elo[our_team]
         elo_opp = self.elo[opponent]
         if our_side == "blue":

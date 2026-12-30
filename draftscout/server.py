@@ -64,6 +64,8 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if url.path in ("/", "/index.html"):
                 return self._file(STATIC / "index.html")
+            if url.path == "/favicon.ico":
+                return self._file(STATIC / "favicon.ico")
             if url.path in ("/report", "/report.html"):
                 opp = _opt(qs, "opponent") or "Team Liquid"
                 team = _opt(qs, "team") or "Cloud9"

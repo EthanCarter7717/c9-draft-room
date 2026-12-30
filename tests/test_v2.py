@@ -24,8 +24,8 @@ def draft(**kw):
 class ModelV2Tests(unittest.TestCase):
     def test_v2_beats_v1_on_probability_quality(self):
         spec = json.loads((ROOT / "data" / "win_model.json").read_text())
-        self.assertEqual(spec["model_version"], "v2")
-        for f in ("head_to_head", "recent_champ_strength", "recent_form", "experience"):
+        self.assertEqual(spec["model_version"], "v2.1")
+        for f in ("head_to_head", "recent_champ_strength", "recent_form", "experience", "league_elo", "strength_of_schedule"):
             self.assertIn(f, spec["features"])
         v1 = spec["baselines_test"]["v1_model"]
         self.assertEqual((v1["accuracy"], v1["brier"], v1["log_loss"]), (0.6038, 0.2272, 0.6445))
@@ -198,3 +198,20 @@ class V2ReportAndApiTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FaviconTests(unittest.TestCase):
+    def test_favicon_served(self):
+        from draftscout.server import Handler
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        port = srv.server_address[1]
+        t = threading.Thread(target=srv.serve_forever, daemon=True)
+        t.start()
+        try:
+            for path in ("/favicon.ico", "/static/favicon.svg", "/static/favicon.ico"):
+                with urllib.request.urlopen(f"http://127.0.0.1:{port}{path}", timeout=5) as r:
+                    self.assertEqual(r.status, 200)
+                    self.assertGreater(len(r.read()), 50)
+        finally:
+            srv.shutdown()
+            srv.server_close()

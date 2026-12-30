@@ -275,7 +275,7 @@ async function loadModel() {
   const base = m.baselines_test.constant_train_blue_win_rate, elo = m.baselines_test.side_plus_elo_only;
   const v1 = m.baselines_test.v1_model;
   table($("#modelTable"), [
-    { name: `${m.model_version || ""} full model (side + Elo + draft + head-to-head + recent form)`.trim(), ...tm },
+    { name: `${m.model_version || ""} full model (side + Elo + draft + context + league Elo + SoS)`.trim(), ...tm },
     ...(v1 ? [{ name: "Previous v1 model (side + Elo + draft)", ...v1 }] : []),
     { name: "Baseline: side + Elo only", ...elo },
     { name: `Baseline: constant (blue win rate ${pct(base.blue_win_rate)})`, ...base },
@@ -285,7 +285,7 @@ async function loadModel() {
     { label: "Accuracy", num: true, fmt: (x) => pct(x.accuracy) },
     { label: "Brier", num: true, fmt: (x) => x.brier.toFixed(4) },
     { label: "Log-loss", num: true, fmt: (x) => x.log_loss.toFixed(4) }]);
-  const labels = { v1_features_only: "Original v1 features only (same hyper-parameters as v2)", no_draft_features: "Without draft features", no_matchup_synergy: "Without matchup & synergy", no_team_comfort: "Without team comfort", without_head_to_head: "Without head-to-head", without_recent_champ_strength: "Without recent champion strength", without_recent_form: "Without recent form", without_experience: "Without experience" };
+  const labels = { v1_features_only: "Original v1 features only (same hyper-parameters as v2)", no_draft_features: "Without draft features", no_matchup_synergy: "Without matchup & synergy", no_team_comfort: "Without team comfort", without_head_to_head: "Without head-to-head", without_recent_champ_strength: "Without recent champion strength", without_recent_form: "Without recent form", without_experience: "Without experience", without_league_elo: "Without league Elo (cross-league strength)", without_strength_of_schedule: "Without strength of schedule" };
   table($("#modelAblation"), Object.entries(m.ablations_test).map(([k, v]) => ({ name: labels[k] || k, ...v })), [
     { label: "Variant", key: "name" }, { label: "Accuracy", num: true, fmt: (x) => pct(x.accuracy) },
     { label: "Brier", num: true, fmt: (x) => x.brier.toFixed(4) }, { label: "Log-loss", num: true, fmt: (x) => x.log_loss.toFixed(4) }]);

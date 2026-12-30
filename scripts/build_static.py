@@ -189,20 +189,23 @@ def main() -> None:
             z.writestr(info, p.read_bytes())
 
     html = (src / "index.html").read_text(encoding="utf-8")
+    html = replace_once(html, 'href="/static/favicon.svg"', 'href="static/favicon.svg"')
+    html = replace_once(html, 'href="/static/favicon.ico"', 'href="static/favicon.ico"')
     html = replace_once(html, 'href="/static/style.css"', 'href="static/style.css"')
     html = replace_once(html, 'href="/report?', 'href="report.html?')
     html = replace_once(html, '<script src="/static/app.js"></script>',
                         '<script src="static/browser-runtime.js"></script>\n<script src="static/app.js"></script>')
     (out / "index.html").write_text(html, encoding="utf-8")
-    for name in ("style.css", "app.js"):
+    for name in ("style.css", "app.js", "favicon.svg", "favicon.ico"):
         shutil.copyfile(src / name, static / name)
+    shutil.copyfile(src / "favicon.ico", out / "favicon.ico")
     (static / "browser-runtime.js").write_text(CLIENT, encoding="utf-8")
     (out / "worker.js").write_text(WORKER, encoding="utf-8")
     (out / "bridge.py").write_text(BRIDGE, encoding="utf-8")
     (out / "report.html").write_text(
         '<!doctype html><html lang="en"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width, initial-scale=1">'
-        '<title>C9 Draft Room · Pre-match report</title></head><body>'
+        '<link rel="icon" type="image/svg+xml" href="static/favicon.svg"><title>C9 Draft Room · Pre-match report</title></head><body>'
         '<script src="static/browser-runtime.js"></script></body></html>',
         encoding="utf-8",
     )

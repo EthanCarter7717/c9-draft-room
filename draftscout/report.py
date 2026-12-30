@@ -152,7 +152,7 @@ def render_report(rep: dict) -> str:
 
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Pre-Match Scouting Report · {_e(us)} vs {_e(opp)}</title>
+<link rel="icon" type="image/svg+xml" href="/static/favicon.svg"><title>Pre-Match Scouting Report · {_e(us)} vs {_e(opp)}</title>
 <style>{CSS}</style></head>
 <body>
 <div class="toolbar"><a href="/?opponent={_e(opp)}&team={_e(us)}">← Back to Draft Room</a><button onclick="window.print()">Print / Save as PDF</button></div>
