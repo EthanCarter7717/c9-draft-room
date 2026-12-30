@@ -17,6 +17,8 @@ It turns 26,912 professional games (2025-01-11 to 2026-12-19) into pre-match and
 | **Model validation** | The out-of-sample test of the win-probability model, next to baselines, ablations, calibration and fitted weights. |
 | **Pre-match report** (`/report`) | A one-click, print-ready **Pre-Match Scouting Report** for Cloud9 vs the opponent: executive summary, priority bans, Fearless games 2-5 pool pressure by role, role-by-role champion pools, opening pick ideas, head-to-head, and model validation. Use *Print / Save as PDF*. |
 
+- **AI-Powered Workflow Story (Bonus Prize):** [`WORKFLOW_STORY.md`](WORKFLOW_STORY.md)
+
 ## What's new in v2
 
 | Addition | What a coach gets |
